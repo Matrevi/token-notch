@@ -83,6 +83,10 @@ public final class Ingestor: @unchecked Sendable {
     /// 已知的 CODEX_HOME（解析过符号链接）；nil 表示还没从库里恢复
     private var codexHomes: Set<String>?
     private let runningHomes: () -> Set<String>
+    /// 近期写过的日志和上次读到它时的大小、修改时间（见 changedRecentFiles）
+    private var recent: [String: (size: Int64, mtime: Double)] = [:]
+    /// 这么久没写过的日志不再盯着；之后又写了，由每分钟的全量扫描重新发现
+    static let recentAge: TimeInterval = 1800
 
     public convenience init(store: Store, sources: [LogSource] = LogSource.defaults) {
         self.init(store: store, sources: sources, runningHomes: CodexHomes.running)
@@ -179,6 +183,24 @@ public final class Ingestor: @unchecked Sendable {
         return result
     }
 
+    /// 近期写过的日志里，上次读过之后又变了的。
+    ///
+    /// FSEvents 只在文件创建和关闭时上报。Codex 整个会话都开着日志文件，中途的写入一次都不报，
+    /// 只能自己看大小。只对近期写过的文件各 stat 一次，开销可以忽略。
+    public func changedRecentFiles(now: Date = Date()) -> [String] {
+        var changed: [String] = []
+        for (path, last) in recent {
+            var st = stat()
+            guard stat(path, &st) == 0 else { recent[path] = nil; continue }
+            if Int64(st.st_size) != last.size {
+                changed.append(path)
+            } else if now.timeIntervalSince1970 - last.mtime > Self.recentAge {
+                recent[path] = nil
+            }
+        }
+        return changed
+    }
+
     public func agent(for path: String) -> Agent? {
         source(for: path)?.agent
     }
@@ -222,6 +244,7 @@ public final class Ingestor: @unchecked Sendable {
         let size = Int64(try fh.seekToEnd())
         let mtime = ((try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date)?
             .timeIntervalSince1970 ?? 0
+        if Date().timeIntervalSince1970 - mtime < Self.recentAge { recent[path] = (size, mtime) }
 
         var offset: Int64 = 0
         var p = P()

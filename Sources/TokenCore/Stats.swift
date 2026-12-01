@@ -117,9 +117,9 @@ public struct LiveStat: Sendable {
         self.tokPerSec = tokPerSec
     }
 
-    public func isActive(now: Date = Date(), window: TimeInterval = 20) -> Bool {
+    public func isActive(now: Date = Date()) -> Bool {
         guard let lastActivity else { return false }
-        return now.timeIntervalSince(lastActivity) <= window
+        return now.timeIntervalSince(lastActivity) <= agent.activeWindow
     }
 }
 
@@ -134,8 +134,8 @@ public struct Snapshot: Sendable {
     }
 
     /// 当前活跃的 agent，按今日用量降序。
-    public func activeAgents(now: Date = Date(), window: TimeInterval = 20) -> [LiveStat] {
-        live.values.filter { $0.isActive(now: now, window: window) }.sorted { $0.today > $1.today }
+    public func activeAgents(now: Date = Date()) -> [LiveStat] {
+        live.values.filter { $0.isActive(now: now) }.sorted { $0.today > $1.today }
     }
 
     /// 有数据的 agent（任意时间），用于展开面板的标签。
