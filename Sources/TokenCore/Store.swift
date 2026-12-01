@@ -21,7 +21,7 @@ public final class Store: @unchecked Sendable {
         try migrate()
     }
 
-    static let schemaVersion = 5
+    static let schemaVersion = 6
 
     /// 同一模型的不同叫法，入库时统一。DeepSeek Harness 记的 deepseek-flash 就是 V4.1 Flash。
     static let modelAliases: [String: String] = [
@@ -138,6 +138,18 @@ public final class Store: @unchecked Sendable {
                 CREATE INDEX IF NOT EXISTS idx_edits_roll ON edits(day, agent, cwd, lines);
                 """)
             }
+            if v < 6, v >= 1 {
+                // Codex 的生成耗时不再包含工具执行时间。入库取最大值，旧的偏大值得先清掉，再重读日志重算。
+                // 日志已经不在的会话没法重算，保留原来的估算。会话 ID 是日志文件名的最后 36 个字符。
+                for path in try cursorPaths(agent: .codex) where FileManager.default.fileExists(atPath: path) {
+                    let session = String(((path as NSString).lastPathComponent as NSString).deletingPathExtension.suffix(36))
+                    try db.run("UPDATE events SET gen_ms = NULL WHERE agent = 'codex' AND session = ?", [.text(session)])
+                }
+                try db.exec("""
+                DELETE FROM cursors WHERE agent = 'codex';
+                INSERT OR IGNORE INTO daily_dirty SELECT DISTINCT day FROM events WHERE agent = 'codex';
+                """)
+            }
             try db.exec("PRAGMA user_version = \(Self.schemaVersion);")
         }
     }
@@ -251,6 +263,10 @@ public final class Store: @unchecked Sendable {
               let agent = Agent(rawValue: r[0].text) else { return nil }
         return Cursor(path: path, agent: agent, offset: r[1].int,
                       fingerprint: UInt64(bitPattern: r[2].int), mtime: r[3].double, state: r[4].data)
+    }
+
+    func cursorPaths(agent: Agent) throws -> [String] {
+        try db.query("SELECT path FROM cursors WHERE agent = ?", [.text(agent.rawValue)]).map { $0[0].text }
     }
 
     func allCursors() throws -> [String: Cursor] {

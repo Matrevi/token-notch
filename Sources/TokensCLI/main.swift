@@ -32,6 +32,7 @@ do {
     if reset { try store.reset() }
     let ingestor = Ingestor(store: store)
     let t0 = Date()
+    try ingestor.discoverRoots()
     let r = try ingestor.scanAll()
     print(String(format: "导入：读 %d 个文件，%d 条事件、%d 次编辑、%d 次生图，用时 %.2fs；库内共 %d 条事件、%d 次编辑、%d 次生图（%@）",
                  r.filesRead, r.events, r.edits, r.images, Date().timeIntervalSince(t0), try store.eventCount(),
