@@ -6,11 +6,11 @@
 
 **macOS 刘海处的灵动岛，实时看到本机 AI 编码 agent 烧了多少 token。**
 
-[![Release](https://img.shields.io/github/v/release/winbeau/token-notch?color=FF9F0A&label=release)](https://github.com/winbeau/token-notch/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/winbeau/token-notch/total?color=5B79FF)](https://github.com/winbeau/token-notch/releases)
+[![Release](https://img.shields.io/github/v/release/matrevi/token-notch?color=FF9F0A&label=release)](https://github.com/matrevi/token-notch/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/matrevi/token-notch/total?color=5B79FF)](https://github.com/matrevi/token-notch/releases)
 [![macOS](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white)](#安装)
 [![Swift](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](Package.swift)
-[![License: MIT](https://img.shields.io/github/license/winbeau/token-notch?color=A78BFA)](LICENSE)
+[![License: MIT](https://img.shields.io/github/license/matrevi/token-notch?color=A78BFA)](LICENSE)
 
 [![Claude Code](https://img.shields.io/badge/Claude_Code-D97757?logo=claude&logoColor=white)](#数据)
 [![Codex](https://img.shields.io/badge/Codex-E5E5EA?logo=openai&logoColor=black)](#数据)
@@ -18,7 +18,7 @@
 [![Grok](https://img.shields.io/badge/Grok-8E8E93?logo=x&logoColor=white)](#数据)
 [![DeepSeek Harness](https://img.shields.io/badge/DeepSeek_Harness-5B79FF)](#数据)
 
-**[网站与在线演示](https://winbeau.github.io/token-notch/)** · [English](README.md) · 简体中文
+**[网站与在线演示](https://matrevi.com/token-notch/)** · [English](README.md) · 简体中文
 
 <img src="docs/images/demo-zh.gif" width="880" alt="Token Notch 演示">
 
@@ -28,7 +28,7 @@
 
 ## 安装
 
-从 [最新 release](https://github.com/winbeau/token-notch/releases/latest) 下载 **TokenNotch-<版本>.dmg**，打开后把 **TokenNotch** 拖进「应用程序」，然后跑一次这行——应用只做了 ad-hoc 签名、没有公证，不跑 macOS 会拦下首次打开：
+从 [最新 release](https://github.com/matrevi/token-notch/releases/latest) 下载 **TokenNotch-<版本>.dmg**，打开后把 **TokenNotch** 拖进「应用程序」，然后跑一次这行——应用只做了 ad-hoc 签名、没有公证，不跑 macOS 会拦下首次打开：
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/TokenNotch.app"

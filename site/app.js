@@ -460,7 +460,7 @@ $('#copy').addEventListener('click', async e => {
 });
 
 // 版本号取最新 release；取不到就保留写死的那个
-fetch('https://api.github.com/repos/winbeau/token-notch/releases/latest')
+fetch('https://api.github.com/repos/matrevi/token-notch/releases/latest')
   .then(r => (r.ok ? r.json() : null)).then(j => { if (j && j.tag_name) $('#version').textContent = j.tag_name; }).catch(() => {});
 
 applyLang();

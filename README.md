@@ -6,11 +6,11 @@
 
 **A Dynamic Island for your MacBook notch that shows how many tokens your AI coding agents are burning — live.**
 
-[![Release](https://img.shields.io/github/v/release/winbeau/token-notch?color=FF9F0A&label=release)](https://github.com/winbeau/token-notch/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/winbeau/token-notch/total?color=5B79FF)](https://github.com/winbeau/token-notch/releases)
+[![Release](https://img.shields.io/github/v/release/matrevi/token-notch?color=FF9F0A&label=release)](https://github.com/matrevi/token-notch/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/matrevi/token-notch/total?color=5B79FF)](https://github.com/matrevi/token-notch/releases)
 [![macOS](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white)](#install)
 [![Swift](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](Package.swift)
-[![License: MIT](https://img.shields.io/github/license/winbeau/token-notch?color=A78BFA)](LICENSE)
+[![License: MIT](https://img.shields.io/github/license/matrevi/token-notch?color=A78BFA)](LICENSE)
 
 [![Claude Code](https://img.shields.io/badge/Claude_Code-D97757?logo=claude&logoColor=white)](#supported-agents)
 [![Codex](https://img.shields.io/badge/Codex-E5E5EA?logo=openai&logoColor=black)](#supported-agents)
@@ -18,7 +18,7 @@
 [![Grok](https://img.shields.io/badge/Grok-8E8E93?logo=x&logoColor=white)](#supported-agents)
 [![DeepSeek Harness](https://img.shields.io/badge/DeepSeek_Harness-5B79FF)](#supported-agents)
 
-**[Website & live demo](https://winbeau.github.io/token-notch/)** · English · [简体中文](README.zh-CN.md)
+**[Website & live demo](https://matrevi.com/token-notch/)** · English · [简体中文](README.zh-CN.md)
 
 <img src="docs/images/demo.gif" width="880" alt="Token Notch demo: wings appear while agents run, hover to expand the overview, agent and details pages">
 
@@ -28,7 +28,7 @@
 
 ## Install
 
-Download **TokenNotch-<version>.dmg** from the [latest release](https://github.com/winbeau/token-notch/releases/latest), open it, drag **TokenNotch** into **Applications**, then run this once — the app is ad-hoc signed, and macOS blocks the first launch otherwise:
+Download **TokenNotch-<version>.dmg** from the [latest release](https://github.com/matrevi/token-notch/releases/latest), open it, drag **TokenNotch** into **Applications**, then run this once — the app is ad-hoc signed, and macOS blocks the first launch otherwise:
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/TokenNotch.app"
@@ -71,7 +71,7 @@ How an edit is counted:
 Requires Xcode 16+ (Swift 6) on macOS 14+.
 
 ```bash
-git clone https://github.com/winbeau/token-notch.git
+git clone https://github.com/matrevi/token-notch.git
 cd token-notch
 ./scripts/install.sh            # → /Applications/TokenNotch.app, launched, launch at login on
 ./scripts/build-app.sh          # → dist/TokenNotch.app and dist/tokens, without installing
