@@ -6,11 +6,11 @@
 
 **macOS 刘海处的灵动岛，实时看到本机 AI 编码 agent 烧了多少 token。**
 
-[![Release](https://img.shields.io/github/v/release/winbeau/token-notch?color=FF9F0A&label=release)](https://github.com/winbeau/token-notch/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/winbeau/token-notch/total?color=5B79FF)](https://github.com/winbeau/token-notch/releases)
+[![Release](https://img.shields.io/github/v/release/matrevi/token-notch?color=FF9F0A&label=release)](https://github.com/matrevi/token-notch/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/matrevi/token-notch/total?color=5B79FF)](https://github.com/matrevi/token-notch/releases)
 [![macOS](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white)](#安装)
 [![Swift](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](Package.swift)
-[![License: MIT](https://img.shields.io/github/license/winbeau/token-notch?color=A78BFA)](LICENSE)
+[![License: MIT](https://img.shields.io/github/license/matrevi/token-notch?color=A78BFA)](LICENSE)
 
 [![Claude Code](https://img.shields.io/badge/Claude_Code-D97757?logo=claude&logoColor=white)](#数据)
 [![Codex](https://img.shields.io/badge/Codex-E5E5EA?logo=openai&logoColor=black)](#数据)
@@ -18,7 +18,7 @@
 [![Grok](https://img.shields.io/badge/Grok-8E8E93?logo=x&logoColor=white)](#数据)
 [![DeepSeek Harness](https://img.shields.io/badge/DeepSeek_Harness-5B79FF)](#数据)
 
-**[网站与在线演示](https://winbeau.github.io/token-notch/)** · [English](README.md) · 简体中文
+**[网站与在线演示](https://matrevi.com/token-notch/)** · [English](README.md) · 简体中文
 
 <img src="docs/images/demo-zh.gif" width="880" alt="Token Notch 演示">
 
@@ -28,7 +28,7 @@
 
 ## 安装
 
-从 [最新 release](https://github.com/winbeau/token-notch/releases/latest) 下载 **TokenNotch-<版本>.dmg**，打开后把 **TokenNotch** 拖进「应用程序」，然后跑一次这行——应用只做了 ad-hoc 签名、没有公证，不跑 macOS 会拦下首次打开：
+从 [最新 release](https://github.com/matrevi/token-notch/releases/latest) 下载 **TokenNotch-<版本>.dmg**，打开后把 **TokenNotch** 拖进「应用程序」，然后跑一次这行——应用只做了 ad-hoc 签名、没有公证，不跑 macOS 会拦下首次打开：
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/TokenNotch.app"
@@ -43,14 +43,14 @@ xattr -dr com.apple.quarantine "/Applications/TokenNotch.app"
 | 来源 | 位置 | 说明 |
 |---|---|---|
 | Claude Code | `~/.claude/projects/**/*.jsonl` | assistant 行的 `message.usage`；同一响应多行，按 `message.id + requestId` 去重 |
-| Codex | `~/.codex/sessions/**/*.jsonl`、`~/.codex/archived_sessions` | `token_count` 的累计用量取差值；`input` 含缓存命中，入库前拆成新输入 + 缓存读 |
+| Codex | `~/.codex/sessions/**/*.jsonl`、`~/.codex/archived_sessions`，以及其他 `$CODEX_HOME` 下的同名目录 | 编排器会给每个 codex 进程单独设 `CODEX_HOME`：每 10 秒从运行中的 codex 进程读一次，连同布局相同的相邻目录（`<父>/*/<同名>`，已退出的 agent）一起导入。`token_count` 的累计用量取差值；`input` 含缓存命中，入库前拆成新输入 + 缓存读 |
 | Antigravity（Gemini） | `~/.gemini/antigravity{,-cli}/brain/<会话>/.system_generated/logs/transcript_full.jsonl` | `PLANNER_RESPONSE` 且 `DONE` 的步骤带精确计数。模型和生成耗时从同根目录 `conversations/<会话>.db` 原生库读（protobuf，只取需要的字段；Orchestrator 别名换成实际模型），其次取会话里的 `Model Selection`，都没有记 unknown；项目目录与子代理来自 `conversation_summaries.db` |
 | Grok | `~/.grok/{sessions,archived_sessions}/<编码目录>/<会话>/updates.jsonl` | 每轮 `turn_completed` 的独立用量，按 `modelUsage` 拆模型；`inputTokens` 含缓存命中；`apiDurationMs` 当生成耗时 |
 | DeepSeek Harness | `~/.dsh/sessions/*/*/session.v4.jsonl.zstd`（或 `$DSH_HOME`） | `assistant/message` 的用量（三项互不重叠）。文件是追加的 zstd 帧：自己读帧头找完整帧，只把新增帧交给本机 `zstd` 解压（没有 `zstd` 则跳过） |
 
 格式参考了 cc-switch（MIT）的对应解析，并在本机日志上核对过。
 
-- **回填历史**：首次启动全量导入安装前的所有日志（本机五个来源约 20 秒，其中 DeepSeek Harness 解压后约 930MB）；每导完一类 agent 就先刷新一次界面。库版本升级（v2 加编辑、v3 加生图、v4 换编辑行数算法）时会清空游标重读全部日志，用量按键去重不会重复计数。v5 加的按天汇总表直接从已有记录建，不重读日志。
+- **回填历史**：首次启动全量导入安装前的所有日志（本机五个来源约 20 秒，其中 DeepSeek Harness 解压后约 930MB）；每导完一类 agent 就先刷新一次界面。库版本升级（v2 加编辑、v3 加生图、v4 换编辑行数算法）时会清空游标重读全部日志，用量按键去重不会重复计数。v5 加的按天汇总表直接从已有记录建，不重读日志；v6 只重读 Codex 日志，重算生成耗时。
 - **实时更新**：FSEvents 监听日志目录，每个文件记字节游标只读新增的完整行；文件被改写时按指纹检测并重读，事件按键去重，重读不会重复计数。每分钟兜底扫一遍。
 - **常驻开销**：界面上的数字从一张按天汇总的小表（天 × agent × 模型 × 项目）算，事件表有改动的那几天才重算；各时间范围的统计只在有新数据时重算，两秒一次的刷新只更新实时部分；同一个文件连续的变动攒 0.5 秒一起导入。13 万条事件的库上，一次完整统计约 9 毫秒，空闲时进程 CPU 在 0.2% 以下。`tokens --bench` 可以量本机的数字。
 - **编辑行数**：每处改动记 max(新增, 删除) 行——+1−1 记 1，+7−5 与 +5−7 都记 7；一次调用里多处改动（MultiEdit、补丁的多个 hunk）逐处取 max 再相加。按行做 diff，每段连续增删算一处。
@@ -61,7 +61,7 @@ xattr -dr com.apple.quarantine "/Applications/TokenNotch.app"
 - **生图调用**：本机生图走 `img`（Codex 的 image-relay）或 `imagegen`（Claude Code 技能）命令，统计 agent 在 shell 工具里调用 `img|imagegen generate|edit` 的次数，`--help` / `--dry-run` 不算；记模型（`--model` 或 `*_MODEL=`，默认 gpt-image-2.5-sunburst）和张数（`--n`）。内置 image_gen 工具出现时也计数。
 - **模型别名**：入库时统一，例如 `deepseek-flash` 记为 `deepseek-v4.1-flash`。
 - **口径**：总量 = 新输入 + 缓存读 + 缓存写 + 输出；缓存命中 = 缓存读 ÷（新输入 + 缓存读 + 缓存写）。日期按本地时区。
-- **tok/s**：响应的输出 token ÷（响应写入日志时刻 − 上一次用户输入 / 上一次响应时刻）。Claude 的一条响应在日志里按内容块拆成多行，耗时算到最后一块为止。这是估算：日志里没有真正的生成耗时，Codex 的间隔还包含工具执行时间。实时速度取最近 90 秒。
+- **tok/s**：响应的输出 token ÷（响应写入日志时刻 − 上一次用户输入 / 上一次响应时刻）。Claude 的一条响应在日志里按内容块拆成多行，耗时算到最后一块为止。Codex 算到 `token_usage_record`（响应收完）为止，不含工具执行时间；没有这种记录的旧日志仍会包含。这是估算：日志里没有真正的生成耗时。实时速度取最近 90 秒。
 - **费用**：按模型计价，默认价格取自 cc-switch（MIT）的预置价格表；`~/.tokens/pricing.json` 可覆盖或补充：
 
   ```json
@@ -74,7 +74,7 @@ xattr -dr com.apple.quarantine "/Applications/TokenNotch.app"
 ./scripts/install.sh            # 编译、装进「应用程序」、打开应用、开启开机自启
 ./scripts/install.sh --no-login # 只装，不动登录项；--uninstall 连登录项一起清掉
 ./scripts/build-app.sh          # 只生成 dist/TokenNotch.app 和 dist/tokens
-VERSION=0.3.2 ./scripts/release.sh  # 打 .dmg / .zip / SHA256SUMS，发版用
+VERSION=0.3.3 ./scripts/release.sh  # 打 .dmg / .zip / SHA256SUMS，发版用
 dist/tokens                     # 命令行：导入并打印各时间范围的统计（对账用）
 swift test                      # TokenCore 单元测试
 

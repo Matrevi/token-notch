@@ -26,11 +26,14 @@ public struct LogSource: Sendable {
     public var agent: Agent
     public var roots: [URL]
     public var match: FileMatch
+    /// 还要找其他 CODEX_HOME 的日志目录，找到就加进 `roots`（见 Ingestor.discoverRoots）
+    public var discoversHomes = false
 
-    public init(agent: Agent, roots: [URL], match: FileMatch = .jsonl) {
+    public init(agent: Agent, roots: [URL], match: FileMatch = .jsonl, discoversHomes: Bool = false) {
         self.agent = agent
         self.roots = roots
         self.match = match
+        self.discoversHomes = discoversHomes
     }
 
     public static var defaults: [LogSource] {
@@ -40,7 +43,8 @@ public struct LogSource: Sendable {
         return [
             LogSource(agent: .claude, roots: [home.appendingPathComponent(".claude/projects")]),
             LogSource(agent: .codex, roots: [home.appendingPathComponent(".codex/sessions"),
-                                             home.appendingPathComponent(".codex/archived_sessions")]),
+                                             home.appendingPathComponent(".codex/archived_sessions")],
+                      discoversHomes: true),
             // IDE 写 antigravity/，CLI 写 antigravity-cli/，布局相同
             LogSource(agent: .antigravity, roots: [home.appendingPathComponent(".gemini/antigravity/brain"),
                                                    home.appendingPathComponent(".gemini/antigravity-cli/brain")],
@@ -75,14 +79,64 @@ public struct IngestResult: Sendable {
 /// 64 字节的指纹对不上（被重写），就从头重读；事件按键去重，所以重读不会重复计数。
 public final class Ingestor: @unchecked Sendable {
     let store: Store
-    public let sources: [LogSource]
+    public private(set) var sources: [LogSource]
+    /// 已知的 CODEX_HOME（解析过符号链接）；nil 表示还没从库里恢复
+    private var codexHomes: Set<String>?
+    private let runningHomes: () -> Set<String>
 
-    public init(store: Store, sources: [LogSource] = LogSource.defaults) {
+    public convenience init(store: Store, sources: [LogSource] = LogSource.defaults) {
+        self.init(store: store, sources: sources, runningHomes: CodexHomes.running)
+    }
+
+    init(store: Store, sources: [LogSource], runningHomes: @escaping () -> Set<String>) {
         self.store = store
+        self.runningHomes = runningHomes
         // 统一成解析过符号链接的路径：目录遍历、FSEvents 和调用方给的路径才能对上同一个游标。
         self.sources = sources.map {
-            LogSource(agent: $0.agent, roots: $0.roots.map { URL(fileURLWithPath: Self.canonical($0.path)) }, match: $0.match)
+            LogSource(agent: $0.agent, roots: $0.roots.map { URL(fileURLWithPath: Self.canonical($0.path)) },
+                      match: $0.match, discoversHomes: $0.discoversHomes)
         }
+    }
+
+    /// 找一遍 CODEX_HOME，把新出现的日志目录加进来源。返回是否有新增。
+    ///
+    /// 三个来头：正在运行的 codex 进程；库里已导入日志的路径（进程退出、应用重启后也还记得）；
+    /// 与它们布局相同的相邻目录（已退出、从没赶上扫描的 agent）。
+    @discardableResult
+    public func discoverRoots() throws -> Bool {
+        guard let i = sources.firstIndex(where: \.discoversHomes) else { return false }
+        var homes: Set<String>
+        if let known = codexHomes {
+            homes = known
+        } else {
+            homes = Set(try store.cursorPaths(agent: .codex).compactMap(CodexHomes.home(ofLog:)))
+        }
+        homes.formUnion(runningHomes().map(Self.canonical))
+        // 同一组相邻目录只列一次
+        var listed: Set<String> = []
+        for h in homes {
+            let owner = (h as NSString).deletingLastPathComponent
+            let group = (owner as NSString).deletingLastPathComponent + "/*/" + (h as NSString).lastPathComponent
+            if listed.insert(group).inserted { homes.formUnion(CodexHomes.siblings(of: h)) }
+        }
+        var existing = Set(sources[i].roots.map(\.path))
+        var kept: Set<String> = []
+        var added = false
+        for h in homes {
+            for dir in ["sessions", "archived_sessions"] {
+                let path = h + "/" + dir
+                // 日志目录要等第一个会话才建；还没有的下次再看
+                if existing.contains(path) { kept.insert(h); continue }
+                guard FileManager.default.fileExists(atPath: path) else { continue }
+                kept.insert(h)
+                let root = Self.canonical(path)
+                guard existing.insert(root).inserted else { continue }
+                sources[i].roots.append(URL(fileURLWithPath: root))
+                added = true
+            }
+        }
+        codexHomes = kept
+        return added
     }
 
     /// realpath：/var → /private/var。（URL.resolvingSymlinksInPath 反而会去掉 /private。）

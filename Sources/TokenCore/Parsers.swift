@@ -236,6 +236,9 @@ struct ClaudeParser: LogParser {
 
 /// `token_count` 事件给的是会话**累计**用量，这里取与上一次的差值。
 /// Codex 的 `input_tokens` 含缓存命中部分，新输入 = input − cached；没有缓存写。
+/// 生成耗时：从上一次 `token_count`（工具跑完、下一次请求发出）或用户消息、回合开始算起，
+/// 到 `token_usage_record`（响应收完、还没等工具跑完就写）为止，不含工具执行时间。
+/// 没有 `token_usage_record` 的旧日志退回用 `token_count` 的时刻，那样会含工具时间。
 /// 编辑来自 apply_patch 补丁：旧版是独立的 apply_patch 工具，新版包在 exec 的 JS 代码里，
 /// 这里不区分，直接在工具调用的参数里找 `*** Begin Patch` 块。
 struct CodexParser: LogParser {
@@ -250,8 +253,11 @@ struct CodexParser: LogParser {
     var cwd = ""
     var prev = Cumulative()
     var lastMarkTs: Int64?
+    /// 最近一条响应收完的时刻，等紧跟着的 `token_count` 来取
+    var responseEndTs: Int64?
 
-    private static let markers = ["session_meta", "turn_context", "token_count", "user_message", "Begin Patch"].map(bytes)
+    private static let markers = ["session_meta", "turn_context", "token_count", "token_usage_record", "task_started",
+                                  "UserMessage", "user_message", "Begin Patch"].map(bytes)
         + ImageCalls.markers
 
     init() {}
@@ -273,7 +279,19 @@ struct CodexParser: LogParser {
             cwd = (payload["cwd"] as? String) ?? cwd
             return
         }
+        if type == "token_usage_record" {
+            responseEndTs = ts ?? responseEndTs
+            return
+        }
         switch payload["type"] as? String {
+        case "item_completed":
+            if let ts, (payload["item"] as? [String: Any])?["type"] as? String == "UserMessage" { lastMarkTs = ts }
+            return
+        case "task_started":
+            // 上一回合被打断时剩下的结束时刻不能算到这一回合头上
+            responseEndTs = nil
+            if let ts { lastMarkTs = ts }
+            return
         case "user_message":
             if let ts { lastMarkTs = ts }
             return
@@ -294,9 +312,13 @@ struct CodexParser: LogParser {
         default:
             return
         }
-        guard let ts,
-              let info = payload["info"] as? [String: Any],
-              let tot = info["total_token_usage"] as? [String: Any] else { return }
+        guard let ts else { return }
+        // 没有新用量的 token_count（info 为空或累计值没变）在请求发出前后写：之前的冷启动、等待不算生成时间
+        guard let info = payload["info"] as? [String: Any],
+              let tot = info["total_token_usage"] as? [String: Any] else {
+            if responseEndTs == nil { lastMarkTs = ts }
+            return
+        }
 
         let cur = Cumulative(input: toInt64(tot["input_tokens"]),
                              cached: toInt64(tot["cached_input_tokens"]),
@@ -306,9 +328,13 @@ struct CodexParser: LogParser {
                            output: cur.output - prev.output)
         if d.input < 0 || d.cached < 0 || d.output < 0 { d = cur }   // 累计值被重置
         prev = cur
-        guard d.input + d.output > 0 else { return }
+        guard d.input + d.output > 0 else {
+            if responseEndTs == nil { lastMarkTs = ts }
+            return
+        }
 
-        let gen = plausibleGap(ts, since: lastMarkTs)
+        let gen = plausibleGap(responseEndTs ?? ts, since: lastMarkTs)
+        responseEndTs = nil
         lastMarkTs = ts
         let sid = session.isEmpty ? path : session
         out.events.append(UsageEvent(

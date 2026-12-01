@@ -59,6 +59,7 @@ public final class TokenService: @unchecked Sendable {
     private var watcher: FileWatcher?
     private var rescanTimer: DispatchSourceTimer?
     private var tickTimer: DispatchSourceTimer?
+    private var discoverTimer: DispatchSourceTimer?
     private var activity: [Agent: Date] = [:]
     private var lastPublish = Date.distantPast
     /// 上一次算好的完整快照。库里没有新数据时只刷新它的实时部分，不重算各时间范围。
@@ -81,6 +82,7 @@ public final class TokenService: @unchecked Sendable {
     public func start() {
         queue.async { [self] in
             // 首次回填可能要十几秒（DeepSeek Harness 的压缩日志），每扫完一类 agent 先发一份快照
+            run { try ingestor.discoverRoots() }
             run { try ingestor.scanAll(afterSource: { [weak self] _ in self?.dirty = true; self?.publish() }) }
             ready = true
             dirty = true
@@ -92,6 +94,16 @@ public final class TokenService: @unchecked Sendable {
                 run { if !(try self.ingestor.scanAll()).touchedAgents.isEmpty { self.dirty = true } }
                 publish()
                 if watcher == nil { startWatching() }
+            }
+            // 新的 codex 进程可能用了没见过的 CODEX_HOME：找到就重建监听，再扫一遍补上监听之前写的
+            discoverTimer = timer(every: 10) { [weak self] in
+                guard let self else { return }
+                run {
+                    guard try self.ingestor.discoverRoots() else { return }
+                    self.startWatching()
+                    if !(try self.ingestor.scanAll()).touchedAgents.isEmpty { self.dirty = true }
+                    self.publish()
+                }
             }
             // 有 agent 在活动时每 2 秒刷新一次，让两翼和 tok/s 及时出现、及时消失。
             tickTimer = timer(every: 2) { [weak self] in
@@ -107,6 +119,7 @@ public final class TokenService: @unchecked Sendable {
             watcher = nil
             rescanTimer?.cancel()
             tickTimer?.cancel()
+            discoverTimer?.cancel()
         }
     }
 
@@ -138,6 +151,7 @@ public final class TokenService: @unchecked Sendable {
             self?.handleChanges(paths)
         }
         w.start()
+        watcher?.stop()
         watcher = w
     }
 
