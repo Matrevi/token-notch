@@ -105,9 +105,12 @@ public final class TokenService: @unchecked Sendable {
                     self.publish()
                 }
             }
-            // 有 agent 在活动时每 2 秒刷新一次，让两翼和 tok/s 及时出现、及时消失。
+            // 每 2 秒看一眼近期的日志有没有 FSEvents 不报的写入（一直开着不关的文件）；
+            // 有 agent 在活动时顺便刷新，让两翼和 tok/s 及时出现、及时消失。
             tickTimer = timer(every: 2) { [weak self] in
                 guard let self else { return }
+                let changed = ingestor.changedRecentFiles()
+                if !changed.isEmpty { return handleChanges(changed) }
                 if activity.values.contains(where: { Date().timeIntervalSince($0) < 120 }) { publish() }
             }
         }

@@ -7,6 +7,10 @@ public enum Agent: String, CaseIterable, Sendable, Codable, Hashable {
     case grok          // Grok Build / Grok App
     case deepseek      // DeepSeek Harness（DSH）
 
+    /// 最近一次写日志之后多久还算在活动。Codex 一条响应收完才写一次，
+    /// 思考或等工具时几十秒不落盘：20 秒会漏掉大半，60 秒盖住约 96% 的这类间隔。
+    public var activeWindow: TimeInterval { self == .codex ? 60 : 20 }
+
     public var displayName: String {
         switch self {
         case .claude: return "Claude Code"
