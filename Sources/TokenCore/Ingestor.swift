@@ -162,7 +162,10 @@ public final class Ingestor: @unchecked Sendable {
                 guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
                       let size = (attrs[.size] as? NSNumber)?.int64Value else { continue }
                 let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-                if let c = cursors[path], c.offset == size, c.mtime == mtime { continue }
+                if let c = cursors[path], c.offset == size, c.mtime == mtime {
+                    track(path, size: size, mtime: mtime)   // 重启前刚读完的，接着盯
+                    continue
+                }
                 result.add(try ingestFile(path, agent: source.agent), agent: source.agent)
             }
             afterSource?(source.agent)
@@ -199,6 +202,10 @@ public final class Ingestor: @unchecked Sendable {
             }
         }
         return changed
+    }
+
+    private func track(_ path: String, size: Int64, mtime: Double) {
+        recent[path] = Date().timeIntervalSince1970 - mtime < Self.recentAge ? (size, mtime) : nil
     }
 
     public func agent(for path: String) -> Agent? {
@@ -244,7 +251,7 @@ public final class Ingestor: @unchecked Sendable {
         let size = Int64(try fh.seekToEnd())
         let mtime = ((try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date)?
             .timeIntervalSince1970 ?? 0
-        if Date().timeIntervalSince1970 - mtime < Self.recentAge { recent[path] = (size, mtime) }
+        track(path, size: size, mtime: mtime)
 
         var offset: Int64 = 0
         var p = P()

@@ -69,6 +69,21 @@ final class LiveTests: XCTestCase {
         try ingestor.ingest(paths: [fresh.path])
         XCTAssertEqual(ingestor.changedRecentFiles(), [], "读过就不再报")
 
+        // 重启后：内容没变、不用重读的日志也要接着盯
+        let restarted = Ingestor(store: ingestor.store, sources: ingestor.sources)
+        try restarted.scanAll()
+        let fh = try FileHandle(forWritingTo: fresh)
+        try fh.seekToEnd()
+        try fh.write(contentsOf: line(output: 80))
+        try fh.close()
+        XCTAssertEqual(restarted.changedRecentFiles(), [fresh.path])
+
+        // 改写后修改时间是旧的：读过一次就不再反复报
+        try line(output: 5).write(to: fresh)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-7200)], ofItemAtPath: fresh.path)
+        try restarted.ingest(paths: [fresh.path])
+        XCTAssertEqual(restarted.changedRecentFiles(), [])
+
         try FileManager.default.removeItem(at: fresh)
         XCTAssertEqual(ingestor.changedRecentFiles(), [])
     }
