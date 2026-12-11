@@ -6,6 +6,7 @@ public enum Agent: String, CaseIterable, Sendable, Codable, Hashable {
     case antigravity   // Google Antigravity（Gemini）
     case grok          // Grok Build / Grok App
     case deepseek      // DeepSeek Harness（DSH）
+    case pi            // pi coding agent
 
     /// 最近一次写日志之后多久还算在活动。Codex 一条响应收完才写一次，
     /// 思考或等工具时几十秒不落盘：20 秒会漏掉大半，60 秒盖住约 96% 的这类间隔。
@@ -18,6 +19,7 @@ public enum Agent: String, CaseIterable, Sendable, Codable, Hashable {
         case .antigravity: return "Antigravity"
         case .grok: return "Grok"
         case .deepseek: return "DeepSeek Harness"
+        case .pi: return "Pi"
         }
     }
 
@@ -28,6 +30,7 @@ public enum Agent: String, CaseIterable, Sendable, Codable, Hashable {
         case .antigravity: return "Antigravity"
         case .grok: return "Grok"
         case .deepseek: return "DeepSeek"
+        case .pi: return "Pi"
         }
     }
 }

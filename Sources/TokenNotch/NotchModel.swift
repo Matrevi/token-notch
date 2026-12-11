@@ -180,6 +180,7 @@ enum Palette {
         case .antigravity: return Color(red: 167 / 255, green: 139 / 255, blue: 250 / 255) // #A78BFA
         case .grok: return Color(red: 142 / 255, green: 142 / 255, blue: 147 / 255)        // #8E8E93
         case .deepseek: return Color(red: 91 / 255, green: 121 / 255, blue: 1.0)           // #5B79FF
+        case .pi: return Color(red: 76 / 255, green: 195 / 255, blue: 138 / 255)          // #4CC38A
         }
     }
 }

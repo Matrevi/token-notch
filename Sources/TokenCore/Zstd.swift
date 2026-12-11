@@ -14,7 +14,10 @@ enum Zstd {
 
     /// 完整帧（含跳过帧）一共多少字节。遇到不认识的魔数返回 nil（不是 zstd 文件）。
     static func completeFramesLength(_ data: Data) -> Int? {
-        let b = [UInt8](data)
+        data.withUnsafeBytes { completeFramesLength($0.bindMemory(to: UInt8.self)) }
+    }
+
+    private static func completeFramesLength(_ b: UnsafeBufferPointer<UInt8>) -> Int? {
         func le(_ at: Int, _ n: Int) -> Int {
             var v = 0
             for k in 0..<n { v |= Int(b[at + k]) << (8 * k) }
@@ -55,17 +58,26 @@ enum Zstd {
         return off
     }
 
+    /// 解压整个文件（不经过内存）。zstd 不可用或失败（比如文件还没写完）时返回 nil。
+    static func decompress(file: String) -> Data? {
+        run(arguments: [file], input: nil)
+    }
+
     /// 解压若干完整帧。zstd 不可用或失败时返回 nil。
     static func decompress(_ data: Data) -> Data? {
+        run(arguments: [], input: data)
+    }
+
+    private static func run(arguments: [String], input data: Data?) -> Data? {
         guard let exe = executable else { return nil }
         // 输出写临时文件再一次读回：从管道逐块读几十 MB 很慢
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("token-notch-\(UUID().uuidString).jsonl")
         defer { try? FileManager.default.removeItem(at: tmp) }
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: exe)
-        proc.arguments = ["-dqf", "-o", tmp.path]
+        proc.arguments = ["-dqf", "-o", tmp.path] + arguments
         let input = Pipe()
-        proc.standardInput = input
+        proc.standardInput = data == nil ? FileHandle.nullDevice : input
         proc.standardOutput = FileHandle.nullDevice
         proc.standardError = FileHandle.nullDevice
         // waitUntilExit 靠转 run loop 等退出通知，每次要多花约 0.1 秒；几百个文件时很明显，改用信号量
@@ -73,10 +85,12 @@ enum Zstd {
         proc.terminationHandler = { _ in exited.signal() }
         do { try proc.run() } catch { return nil }
         // 写 stdin 放到后台，避免管道缓冲区满时和读 stdout 互相等待
-        let writer = input.fileHandleForWriting
-        DispatchQueue.global(qos: .utility).async {
-            try? writer.write(contentsOf: data)
-            try? writer.close()
+        if let data {
+            let writer = input.fileHandleForWriting
+            DispatchQueue.global(qos: .utility).async {
+                try? writer.write(contentsOf: data)
+                try? writer.close()
+            }
         }
         exited.wait()
         guard proc.terminationStatus == 0 else { return nil }

@@ -17,6 +17,7 @@
 [![Antigravity](https://img.shields.io/badge/Antigravity_(Gemini)-A78BFA?logo=googlegemini&logoColor=white)](#数据)
 [![Grok](https://img.shields.io/badge/Grok-8E8E93?logo=x&logoColor=white)](#数据)
 [![DeepSeek Harness](https://img.shields.io/badge/DeepSeek_Harness-5B79FF)](#数据)
+[![Pi](https://img.shields.io/badge/Pi-4CC38A)](#数据)
 
 **[网站与在线演示](https://matrevi.com/token-notch/)** · [English](README.md) · 简体中文
 
@@ -43,10 +44,11 @@ xattr -dr com.apple.quarantine "/Applications/TokenNotch.app"
 | 来源 | 位置 | 说明 |
 |---|---|---|
 | Claude Code | `~/.claude/projects/**/*.jsonl` | assistant 行的 `message.usage`；同一响应多行，按 `message.id + requestId` 去重 |
-| Codex | `~/.codex/sessions/**/*.jsonl`、`~/.codex/archived_sessions`，以及其他 `$CODEX_HOME` 下的同名目录 | 编排器会给每个 codex 进程单独设 `CODEX_HOME`：每 10 秒从运行中的 codex 进程读一次，连同布局相同的相邻目录（`<父>/*/<同名>`，已退出的 agent）一起导入。`token_count` 的累计用量取差值；`input` 含缓存命中，入库前拆成新输入 + 缓存读 |
-| Antigravity（Gemini） | `~/.gemini/antigravity{,-cli}/brain/<会话>/.system_generated/logs/transcript_full.jsonl` | `PLANNER_RESPONSE` 且 `DONE` 的步骤带精确计数。模型和生成耗时从同根目录 `conversations/<会话>.db` 原生库读（protobuf，只取需要的字段；Orchestrator 别名换成实际模型），其次取会话里的 `Model Selection`，都没有记 unknown；项目目录与子代理来自 `conversation_summaries.db` |
+| Codex | `~/.codex/sessions/**/*.jsonl`、`~/.codex/archived_sessions`，以及其他 `$CODEX_HOME` 下的同名目录；结束后被 Codex 压缩成 `.jsonl.zst` 的会话也读（需要 `zstd`） | 编排器会给每个 codex 进程单独设 `CODEX_HOME`：每 10 秒从运行中的 codex 进程读一次，连同布局相同的相邻目录（`<父>/*/<同名>`，已退出的 agent）一起导入。`token_count` 的累计用量取差值；`input` 含缓存命中，入库前拆成新输入 + 缓存读 |
+| Antigravity（Gemini） | `~/.gemini/antigravity{,-cli}/brain/<会话>/.system_generated/logs/transcript_full.jsonl`，以及 Orca 给每个 agy 单独建的数据目录 | `PLANNER_RESPONSE` 且 `DONE` 的步骤带精确计数。模型和生成耗时从同根目录 `conversations/<会话>.db` 原生库读（protobuf，只取需要的字段；Orchestrator 别名换成实际模型），其次取会话里的 `Model Selection`，都没有记 unknown；项目目录与子代理来自 `conversation_summaries.db` |
 | Grok | `~/.grok/{sessions,archived_sessions}/<编码目录>/<会话>/updates.jsonl` | 每轮 `turn_completed` 的独立用量，按 `modelUsage` 拆模型；`inputTokens` 含缓存命中；`apiDurationMs` 当生成耗时 |
 | DeepSeek Harness | `~/.dsh/sessions/*/*/session.v4.jsonl.zstd`（或 `$DSH_HOME`） | `assistant/message` 的用量（三项互不重叠）。文件是追加的 zstd 帧：自己读帧头找完整帧，只把新增帧交给本机 `zstd` 解压（没有 `zstd` 则跳过） |
+| Pi | `~/.pi/agent/sessions/<编码目录>/<时间>_<会话>.jsonl`（或 `$PI_CODING_AGENT_DIR`），以及 Linger 内置的那份 | 每条 assistant 消息的 `usage`（`input` 不含缓存命中）；`durationMs` 是真实耗时，直接当生成耗时；有 `responseId` 时按它去重。编辑行数暂不统计 |
 
 格式参考了 cc-switch（MIT）的对应解析，并在本机日志上核对过。
 
@@ -74,7 +76,7 @@ xattr -dr com.apple.quarantine "/Applications/TokenNotch.app"
 ./scripts/install.sh            # 编译、装进「应用程序」、打开应用、开启开机自启
 ./scripts/install.sh --no-login # 只装，不动登录项；--uninstall 连登录项一起清掉
 ./scripts/build-app.sh          # 只生成 dist/TokenNotch.app 和 dist/tokens
-VERSION=0.3.4 ./scripts/release.sh  # 打 .dmg / .zip / SHA256SUMS，发版用
+VERSION=0.3.5 ./scripts/release.sh  # 打 .dmg / .zip / SHA256SUMS，发版用
 dist/tokens                     # 命令行：导入并打印各时间范围的统计（对账用）
 swift test                      # TokenCore 单元测试
 
@@ -108,12 +110,12 @@ scripts/release.sh      打 DMG / zip / 校验和（发版用）
 - [x] 悬停展开偶尔失效（热区上沿、轮询兜底）；展开 / 收回动画分开调
 - [x] 代码编辑行数取代「缓存写入」格子
 - [x] 中英文切换
-- [x] 更多 agent：Antigravity（Gemini）、Grok、DeepSeek Harness
+- [x] 更多 agent：Antigravity（Gemini）、Grok、DeepSeek Harness、Pi
 - [x] 生图调用次数（img / imagegen）
 - [x] 演示站；编辑行数按 diff 计、排除临时文件
 - [x] 常驻开销：按天汇总表、有新数据才重算、合并文件事件
 - [ ] 生图费用（按模型和尺寸计价）
-- [ ] Grok 的编辑行数（等有编辑工具的日志样本）
+- [ ] Grok 和 Pi 的编辑行数（等有编辑工具的日志样本）
 - [x] 开机自启（`SMAppService`）
 - [ ] 全屏应用时自动隐藏
 
