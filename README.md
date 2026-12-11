@@ -17,6 +17,7 @@
 [![Antigravity](https://img.shields.io/badge/Antigravity_(Gemini)-A78BFA?logo=googlegemini&logoColor=white)](#supported-agents)
 [![Grok](https://img.shields.io/badge/Grok-8E8E93?logo=x&logoColor=white)](#supported-agents)
 [![DeepSeek Harness](https://img.shields.io/badge/DeepSeek_Harness-5B79FF)](#supported-agents)
+[![Pi](https://img.shields.io/badge/Pi-4CC38A)](#supported-agents)
 
 **[Website & live demo](https://matrevi.com/token-notch/)** · English · [简体中文](README.zh-CN.md)
 
@@ -52,10 +53,11 @@ Right-click → **Open** on the first launch does the same thing. Launch at logi
 | Agent | Where the logs are | Notes |
 |---|---|---|
 | **Claude Code** | `~/.claude/projects/**/*.jsonl` | `message.usage` on assistant lines, de-duplicated by message + request id |
-| **Codex** | `~/.codex/sessions`, `~/.codex/archived_sessions`, and the same folders under every other `$CODEX_HOME` (read from running codex processes, plus sibling homes) | cumulative `token_count` diffs; cached input split out |
-| **Antigravity** (Gemini) | `~/.gemini/antigravity{,-cli}/brain/*/…/transcript_full.jsonl` | exact per-step counts; the model and generation time come from Antigravity's own conversation database |
+| **Codex** | `~/.codex/sessions`, `~/.codex/archived_sessions`, and the same folders under every other `$CODEX_HOME` (read from running codex processes, plus sibling homes); finished sessions that Codex compressed to `.jsonl.zst` too | cumulative `token_count` diffs; cached input split out |
+| **Antigravity** (Gemini) | `~/.gemini/antigravity{,-cli}/brain/*/…/transcript_full.jsonl`, and the per-agent data folders Orca creates | exact per-step counts; the model and generation time come from Antigravity's own conversation database |
 | **Grok** | `~/.grok/{sessions,archived_sessions}/*/*/updates.jsonl` | per-turn usage split by model; real API duration as generation time |
 | **DeepSeek Harness** | `~/.dsh/sessions/*/*/session.v4.jsonl.zstd` | appended zstd frames are decoded incrementally (needs the `zstd` command, e.g. `brew install zstd`) |
+| **Pi** | `~/.pi/agent/sessions/*/*.jsonl` (or `$PI_CODING_AGENT_DIR`), and the copy Linger runs | per-response `usage`; real request duration as generation time; lines edited not counted yet |
 
 Lines edited come from Claude's Edit / MultiEdit / Write, Codex's `apply_patch`, Antigravity's `edit_file` / `write_file` and DeepSeek Harness's `edit` / `write`; failed or rejected edits are not counted.
 
@@ -75,7 +77,7 @@ git clone https://github.com/matrevi/token-notch.git
 cd token-notch
 ./scripts/install.sh            # → /Applications/TokenNotch.app, launched, launch at login on
 ./scripts/build-app.sh          # → dist/TokenNotch.app and dist/tokens, without installing
-VERSION=0.3.4 ./scripts/release.sh  # → dist/*.dmg, *.zip and SHA256SUMS for a release
+VERSION=0.3.5 ./scripts/release.sh  # → dist/*.dmg, *.zip and SHA256SUMS for a release
 swift test                      # parser, ingest, edit-count and migration tests
 ```
 
@@ -91,7 +93,7 @@ swift test                      # parser, ingest, edit-count and migration tests
 
 - **Total** = fresh input + cache read + cache write + output. **Cache hit** = cache read ÷ (fresh input + cache read + cache write). Days use your local time zone.
 - **Overhead.** The numbers are computed from a small per-day rollup table (day × agent × model × project); only days whose events changed are re-aggregated, range statistics are recomputed only when new data arrives, and bursts of changes to the same file are imported together every 0.5 s. On a database of 135K events a full recompute takes about 9 ms and the idle process stays under 0.2% CPU. `tokens --bench` measures it on your machine.
-- **tok/s** = a response's output tokens ÷ its generation time. Antigravity and Grok record the real duration; for the others it is estimated from log timestamps (Codex's runs to `token_usage_record`, so it excludes tool time when the log has that record). For Claude the time runs from the request to the last content block of the response. "Live" uses the last 90 seconds.
+- **tok/s** = a response's output tokens ÷ its generation time. Antigravity, Grok and Pi record the real duration; for the others it is estimated from log timestamps (Codex's runs to `token_usage_record`, so it excludes tool time when the log has that record). For Claude the time runs from the request to the last content block of the response. "Live" uses the last 90 seconds.
 - **Cost** uses per-model prices (default table derived from [cc-switch](https://github.com/farion1231/cc-switch)'s seed prices). Add or override models in `~/.tokens/pricing.json`:
 
   ```json
@@ -125,7 +127,7 @@ scripts/               build-app.sh, install.sh (build + /Applications + launch 
 ## Roadmap
 
 - [ ] Image-generation cost (by model and size)
-- [ ] Lines edited for Grok (no edit-tool logs to test against yet)
+- [ ] Lines edited for Grok and Pi (no edit-tool logs to test against yet)
 - [ ] Hide while a full-screen app is in front
 - [x] Launch at login (`SMAppService`)
 

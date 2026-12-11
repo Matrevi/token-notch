@@ -2,7 +2,7 @@
 # 打发布产物：dist/TokenNotch-<版本>.dmg（拖进「应用程序」就能装）、同内容的 .zip、
 # tokens 命令行、演示 MP4，以及 SHA256SUMS。上传到 GitHub release 用。
 #
-#   VERSION=0.3.4 ./scripts/release.sh
+#   VERSION=0.3.5 ./scripts/release.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

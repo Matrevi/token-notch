@@ -34,6 +34,7 @@ enum DebugRender {
             ("12-agent-codex-all", .expanded, nil, .agent(.codex), .all),
             ("13-agent-claude-today", .expanded, nil, .agent(.claude), .today),
             ("14-agent-grok-today", .expanded, nil, .agent(.grok), .today),
+            ("15-agent-pi-all", .expanded, nil, .agent(.pi), .all),
         ]
         for lang in Lang.allCases {
         for (name, state, active, tab, range) in cases {

@@ -469,3 +469,48 @@ struct DeepSeekParser: LogParser {
         }
     }
 }
+
+// MARK: - pi：~/.pi/agent/sessions/<编码后的项目目录>/<时间>_<会话>.jsonl
+
+/// 每条 assistant 消息自带 `usage`：`input` 不含缓存命中，`output` 含推理，四项相加就是 `totalTokens`。
+/// `durationMs` 是请求发出到响应收完的真实耗时，直接当生成耗时。出错、被打断的响应用量为 0，跳过。
+/// 去重优先用服务端的 `responseId`（会话分叉复制历史时不会重复计数），没有就用会话 + 条目 ID。
+/// 本机样本里只有 bash 工具调用，pi 暂不统计编辑行数。
+struct PiParser: LogParser {
+    var session = ""
+    var cwd = ""
+
+    private static let markers = ["\"type\":\"session\"", "\"usage\""].map(bytes)
+
+    init() {}
+
+    mutating func consume(line: Data, path: String, into out: inout ParseOutput) {
+        guard Self.markers.contains(where: { lineContains(line, $0) }), let obj = parseJSON(line) else { return }
+        if obj["type"] as? String == "session" {
+            session = (obj["id"] as? String) ?? session
+            cwd = (obj["cwd"] as? String) ?? cwd
+            return
+        }
+        guard obj["type"] as? String == "message",
+              let msg = obj["message"] as? [String: Any], msg["role"] as? String == "assistant",
+              let usage = msg["usage"] as? [String: Any],
+              let stamp = obj["timestamp"] as? String, let ts = Time.parseMs(stamp) else { return }
+        let input = toInt64(usage["input"]), output = toInt64(usage["output"])
+        let cacheRead = toInt64(usage["cacheRead"]), cacheWrite = toInt64(usage["cacheWrite"])
+        guard input + output + cacheRead + cacheWrite > 0 else { return }
+        let sid = session.isEmpty ? Self.session(of: path) : session
+        let entry = (obj["id"] as? String) ?? "\(ts)"
+        let key = (msg["responseId"] as? String).flatMap { $0.isEmpty ? nil : "pi:\($0)" } ?? "pi:\(sid):\(entry)"
+        let ms = toInt64(msg["durationMs"])
+        out.events.append(UsageEvent(
+            key: key, agent: .pi, ts: ts, model: (msg["model"] as? String) ?? "unknown",
+            cwd: cwd, session: sid, input: input, cacheRead: cacheRead, cacheWrite: cacheWrite,
+            output: output, genMs: ms > 0 && ms <= 600_000 ? ms : nil))
+    }
+
+    /// 文件名是 `<时间>_<会话>.jsonl`；没有会话头时用它。
+    static func session(of path: String) -> String {
+        let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        return name.split(separator: "_").last.map(String.init) ?? name
+    }
+}

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Token Notch — count every token, in the MacBook notch</title>
-<meta name="description" content="A live token meter for Claude Code, Codex, Antigravity, Grok and DeepSeek Harness, in the MacBook notch. Reads local logs only.">
+<meta name="description" content="A live token meter for Claude Code, Codex, Antigravity, Grok, DeepSeek Harness and Pi, in the MacBook notch. Reads local logs only.">
 <meta property="og:title" content="Token Notch">
 <meta property="og:description" content="Count every token. A live meter for your coding agents, in the MacBook notch.">
 <meta property="og:image" content="https://matrevi.com/token-notch/assets/og.jpg">
@@ -34,12 +34,12 @@
   <div class="spectrum" aria-hidden="true"><i style="--c:#D97757;--w:46"></i><i style="--c:#E5E5EA;--w:19"></i><i style="--c:#5B79FF;--w:21"></i><i style="--c:#A78BFA;--w:10"></i><i style="--c:#8E8E93;--w:4"></i></div>
   <p class="lede" data-i18n="lede">A live meter for your coding agents, in the MacBook notch.</p>
   <ul class="chips" aria-label="Supported agents">
-    <li style="--c:#D97757">Claude Code</li><li style="--c:#B4B4BB">Codex</li><li style="--c:#A78BFA">Antigravity</li><li style="--c:#8E8E93">Grok</li><li style="--c:#5B79FF">DeepSeek Harness</li>
+    <li style="--c:#D97757">Claude Code</li><li style="--c:#B4B4BB">Codex</li><li style="--c:#A78BFA">Antigravity</li><li style="--c:#8E8E93">Grok</li><li style="--c:#5B79FF">DeepSeek Harness</li><li style="--c:#4CC38A">Pi</li>
   </ul>
   <div class="cta">
     <a class="btn" href="https://github.com/matrevi/token-notch/releases/latest">
       <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 1v9m0 0L4.5 6.5M8 10l3.5-3.5M2.5 13.5h11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <span data-i18n="downloadMac">Download for macOS</span><b id="version">v0.3.4</b>
+      <span data-i18n="downloadMac">Download for macOS</span><b id="version">v0.3.5</b>
     </a>
   </div>
 
@@ -91,6 +91,7 @@
         <tr style="--c:#A78BFA"><th>Antigravity<code>~/.gemini/antigravity</code></th><td class="y"></td><td class="y"></td><td class="y"></td><td class="y"></td><td class="y"></td><td class="y"></td><td class="y"></td></tr>
         <tr style="--c:#8E8E93"><th>Grok<code>~/.grok/sessions</code></th><td class="y"></td><td class="y"></td><td class="y"></td><td class="y"></td><td></td><td></td><td></td></tr>
         <tr style="--c:#5B79FF"><th>DeepSeek Harness<code>~/.dsh/sessions</code></th><td class="y"></td><td class="y"></td><td class="y"></td><td class="y"></td><td class="y"></td><td class="y"></td><td class="y"></td></tr>
+        <tr style="--c:#4CC38A"><th>Pi<code>~/.pi/agent/sessions</code></th><td class="y"></td><td class="y"></td><td class="y"></td><td class="y"></td><td></td><td></td><td></td></tr>
       </tbody>
     </table>
   </div>
@@ -107,7 +108,7 @@
   <div class="flow">
     <div class="node">
       <span class="step" data-i18n="flow.1">Agent logs</span>
-      <code>~/.claude <br>~/.codex <br>~/.gemini <br>~/.grok <br>~/.dsh</code>
+      <code>~/.claude <br>~/.codex <br>~/.gemini <br>~/.grok <br>~/.dsh <br>~/.pi</code>
     </div>
     <i class="wire"></i>
     <div class="node">

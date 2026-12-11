@@ -163,7 +163,7 @@ public enum EditCount {
     /// 临时目录
     static let scratchPrefixes = ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"]
     /// 各 agent 自己的工作目录（在用户主目录下）：计划、记忆、草稿、会话数据
-    static let agentHomes = [".claude", ".codex", ".gemini", ".dsh", ".grok"]
+    static let agentHomes = [".claude", ".codex", ".gemini", ".dsh", ".grok", ".pi"]
     /// 锁文件
     static let lockFiles: Set<String> = [
         "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "cargo.lock", "poetry.lock", "uv.lock",

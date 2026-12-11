@@ -33,20 +33,13 @@ struct OverviewPage: View {
             if !s.agents.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     SegmentBar(segments: s.agents.map { (Double($0.totals.total), Palette.agent($0.agent)) })
-                    // agent 多时用短名、只显示占比，保证一行放得下
+                    // agent 多时用短名、只显示占比；还放不下就收紧间距，再不行把占比不到 1% 的折叠成「+N」
                     let compact = s.agents.count > 3
-                    HStack(spacing: compact ? 18 : 24) {
-                        ForEach(s.agents) { a in
-                            HStack(spacing: 7) {
-                                Circle().fill(Palette.agent(a.agent)).frame(width: 7, height: 7)
-                                Text(compact ? a.agent.shortName : a.agent.displayName).foregroundStyle(Color(white: 0.9))
-                                Text((compact ? "" : "\(TokenFormat.compact(a.totals.total)) · ")
-                                     + TokenFormat.percent(share(a.totals.total, tot.total)))
-                                    .foregroundStyle(Palette.text2)
-                            }
-                            .lineLimit(1)
-                            .fixedSize()
-                        }
+                    ViewThatFits(in: .horizontal) {
+                        legend(s.agents, total: tot.total, compact: compact, spacing: compact ? 18 : 24)
+                        legend(s.agents, total: tot.total, compact: compact, spacing: 12)
+                        legend(s.agents.filter { share($0.totals.total, tot.total) ?? 0 >= 0.01 },
+                               total: tot.total, compact: true, spacing: 12, more: s.agents.count)
                     }
                     .font(.system(size: 12))
                 }
@@ -68,6 +61,25 @@ struct OverviewPage: View {
             }
 
             ModelTable(stats: s, t: t)
+        }
+    }
+
+    func legend(_ agents: [AgentStat], total: Int64, compact: Bool, spacing: CGFloat, more: Int? = nil) -> some View {
+        HStack(spacing: spacing) {
+            ForEach(agents) { a in
+                HStack(spacing: 7) {
+                    Circle().fill(Palette.agent(a.agent)).frame(width: 7, height: 7)
+                    Text(compact ? a.agent.shortName : a.agent.displayName).foregroundStyle(Color(white: 0.9))
+                    Text((compact ? "" : "\(TokenFormat.compact(a.totals.total)) · ")
+                         + TokenFormat.percent(share(a.totals.total, total)))
+                        .foregroundStyle(Palette.text2)
+                }
+                .lineLimit(1)
+                .fixedSize()
+            }
+            if let more, more > agents.count {
+                Text("+\(more - agents.count)").foregroundStyle(Palette.text3).fixedSize()
+            }
         }
     }
 
@@ -435,7 +447,7 @@ struct ProjectList: View {
                 Text(t.total)
                 Spacer()
                 Text(TokenFormat.compact(stats.totals.total))
-                Text(costText(stats.totals)).frame(width: 64, alignment: .trailing)
+                Text(costText(stats.totals)).lineLimit(1).fixedSize().frame(minWidth: 64, alignment: .trailing)
             }
             .font(.system(size: 12, weight: .semibold))
             .padding(.top, 8)

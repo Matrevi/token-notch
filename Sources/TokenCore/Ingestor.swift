@@ -3,6 +3,7 @@ import Foundation
 /// 日志目录下哪些文件算日志。
 public enum FileMatch: Sendable {
     case jsonl                  // 任意 *.jsonl
+    case codexRollout           // *.jsonl，以及 Codex 压缩归档后的 *.jsonl.zst
     case named(String)          // 固定文件名（目录里还有别的 jsonl）
     case dshSession             // session.v<N>.jsonl[.zstd]
     /// 每个会话一个目录，日志在目录里的固定位置：`<根>/<会话>/<相对路径>`。
@@ -13,6 +14,7 @@ public enum FileMatch: Sendable {
         let name = (path as NSString).lastPathComponent
         switch self {
         case .jsonl: return name.hasSuffix(".jsonl")
+        case .codexRollout: return name.hasSuffix(".jsonl") || name.hasSuffix(".jsonl.zst")
         case .named(let n): return name == n
         case .perSession(let relative): return path.hasSuffix("/" + relative)
         case .dshSession:
@@ -28,31 +30,55 @@ public struct LogSource: Sendable {
     public var match: FileMatch
     /// 还要找其他 CODEX_HOME 的日志目录，找到就加进 `roots`（见 Ingestor.discoverRoots）
     public var discoversHomes = false
+    /// 含一层 `*` 的目录模式，例如别的应用给每个实例单独建的数据目录。
+    /// 展开后存在的目录加进 `roots`，和 CODEX_HOME 一起定期重新找。
+    public var rootPatterns: [String] = []
 
-    public init(agent: Agent, roots: [URL], match: FileMatch = .jsonl, discoversHomes: Bool = false) {
+    public init(agent: Agent, roots: [URL], match: FileMatch = .jsonl, discoversHomes: Bool = false,
+                rootPatterns: [String] = []) {
         self.agent = agent
         self.roots = roots
         self.match = match
         self.discoversHomes = discoversHomes
+        self.rootPatterns = rootPatterns
+    }
+
+    /// 展开 `rootPatterns`：`<父目录>/*/<相对路径>`，只列父目录的下一层，返回存在的那些。
+    static func expand(_ pattern: String) -> [String] {
+        guard let star = pattern.range(of: "/*/") else { return [] }
+        let parent = String(pattern[..<star.lowerBound])
+        let rest = String(pattern[star.upperBound...])
+        return ((try? FileManager.default.contentsOfDirectory(atPath: parent)) ?? [])
+            .filter { !$0.hasPrefix(".") }
+            .map { parent + "/" + $0 + "/" + rest }
+            .filter { FileManager.default.fileExists(atPath: $0) }
+            .sorted()
     }
 
     public static var defaults: [LogSource] {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let env = ProcessInfo.processInfo.environment
         let dsh = env["DSH_HOME"].map { URL(fileURLWithPath: $0) } ?? home.appendingPathComponent(".dsh")
+        let pi = env["PI_CODING_AGENT_DIR"].map { URL(fileURLWithPath: $0) } ?? home.appendingPathComponent(".pi/agent")
+        let support = home.appendingPathComponent("Library/Application Support").path
         return [
             LogSource(agent: .claude, roots: [home.appendingPathComponent(".claude/projects")]),
             LogSource(agent: .codex, roots: [home.appendingPathComponent(".codex/sessions"),
                                              home.appendingPathComponent(".codex/archived_sessions")],
-                      discoversHomes: true),
+                      match: .codexRollout, discoversHomes: true),
             // IDE 写 antigravity/，CLI 写 antigravity-cli/，布局相同
             LogSource(agent: .antigravity, roots: [home.appendingPathComponent(".gemini/antigravity/brain"),
                                                    home.appendingPathComponent(".gemini/antigravity-cli/brain")],
-                      match: .perSession(".system_generated/logs/transcript_full.jsonl")),
+                      match: .perSession(".system_generated/logs/transcript_full.jsonl"),
+                      // Orca 给它启动的每个 agy 单独一个数据目录，布局和 ~/.gemini/antigravity-cli 相同
+                      rootPatterns: [support + "/orca/agy-sessions/*/brain"]),
             LogSource(agent: .grok, roots: [home.appendingPathComponent(".grok/sessions"),
                                             home.appendingPathComponent(".grok/archived_sessions")],
                       match: .named("updates.jsonl")),
             LogSource(agent: .deepseek, roots: [dsh.appendingPathComponent("sessions")], match: .dshSession),
+            // Linger 给内置的 pi 单独一个数据目录
+            LogSource(agent: .pi, roots: [pi.appendingPathComponent("sessions")],
+                      rootPatterns: [support + "/Linger/computer/state/runtime-homes/pi/*/sessions"]),
         ]
     }
 }
@@ -97,8 +123,9 @@ public final class Ingestor: @unchecked Sendable {
         self.runningHomes = runningHomes
         // 统一成解析过符号链接的路径：目录遍历、FSEvents 和调用方给的路径才能对上同一个游标。
         self.sources = sources.map {
-            LogSource(agent: $0.agent, roots: $0.roots.map { URL(fileURLWithPath: Self.canonical($0.path)) },
-                      match: $0.match, discoversHomes: $0.discoversHomes)
+            var s = $0
+            s.roots = $0.roots.map { URL(fileURLWithPath: Self.canonical($0.path)) }
+            return s
         }
     }
 
@@ -108,6 +135,20 @@ public final class Ingestor: @unchecked Sendable {
     /// 与它们布局相同的相邻目录（已退出、从没赶上扫描的 agent）。
     @discardableResult
     public func discoverRoots() throws -> Bool {
+        var added = false
+        for i in sources.indices {
+            var existing = Set(sources[i].roots.map(\.path))
+            for dir in sources[i].rootPatterns.flatMap(LogSource.expand) {
+                let root = Self.canonical(dir)
+                guard existing.insert(root).inserted else { continue }
+                sources[i].roots.append(URL(fileURLWithPath: root))
+                added = true
+            }
+        }
+        return try discoverCodexHomes() || added
+    }
+
+    private func discoverCodexHomes() throws -> Bool {
         guard let i = sources.firstIndex(where: \.discoversHomes) else { return false }
         var homes: Set<String>
         if let known = codexHomes {
@@ -166,7 +207,8 @@ public final class Ingestor: @unchecked Sendable {
                     track(path, size: size, mtime: mtime)   // 重启前刚读完的，接着盯
                     continue
                 }
-                result.add(try ingestFile(path, agent: source.agent), agent: source.agent)
+                // JSON 解析产生的临时对象要等池子清空才释放，不包一层的话首次回填会攒到上 GB
+                result.add(try autoreleasepool { try ingestFile(path, agent: source.agent) }, agent: source.agent)
             }
             afterSource?(source.agent)
         }
@@ -181,7 +223,7 @@ public final class Ingestor: @unchecked Sendable {
             guard let source = source(for: path), source.match.accepts(path),
                   FileManager.default.fileExists(atPath: path) else { continue }
             let agent = source.agent
-            result.add(try ingestFile(path, agent: agent), agent: agent)
+            result.add(try autoreleasepool { try ingestFile(path, agent: agent) }, agent: agent)
         }
         return result
     }
@@ -242,6 +284,7 @@ public final class Ingestor: @unchecked Sendable {
         case .antigravity: return try ingest(path, agent: agent, parser: AntigravityParser.self)
         case .grok: return try ingest(path, agent: agent, parser: GrokParser.self)
         case .deepseek: return try ingest(path, agent: agent, parser: DeepSeekParser.self)
+        case .pi: return try ingest(path, agent: agent, parser: PiParser.self)
         }
     }
 
@@ -270,10 +313,19 @@ public final class Ingestor: @unchecked Sendable {
             return (0, 0, 0)
         }
 
-        try fh.seek(toOffset: UInt64(offset))
-        var data = try fh.readToEnd() ?? Data()
-        // zstd 压缩的日志（DeepSeek Harness）：只取完整帧解压；游标按压缩字节前进
+        var data: Data
         var compressedConsumed: Int?
+        if path.hasSuffix(".zst") {
+            // Codex 会话结束后整份压缩成 .zst，之后不再改动：让 zstd 直接读文件解压，不把压缩数据读进内存
+            // （最大的有两百多 MB）。还没写完的解压会失败，下次再读。
+            guard offset == 0, let plain = Zstd.decompress(file: path) else { return (0, 0, 0) }
+            compressedConsumed = Int(size)
+            data = plain
+        } else {
+            try fh.seek(toOffset: UInt64(offset))
+            data = try fh.readToEnd() ?? Data()
+        }
+        // DeepSeek Harness 的日志是逐帧追加的 zstd：只取完整帧解压；游标按压缩字节前进
         if path.hasSuffix(".zstd") {
             guard let n = Zstd.completeFramesLength(data), n > 0,
                   let plain = Zstd.decompress(data.prefix(n)) else { return (0, 0, 0) }
