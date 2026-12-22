@@ -76,7 +76,7 @@ xattr -dr com.apple.quarantine "/Applications/TokenNotch.app"
 ./scripts/install.sh            # 编译、装进「应用程序」、打开应用、开启开机自启
 ./scripts/install.sh --no-login # 只装，不动登录项；--uninstall 连登录项一起清掉
 ./scripts/build-app.sh          # 只生成 dist/TokenNotch.app 和 dist/tokens
-VERSION=0.3.5 ./scripts/release.sh  # 打 .dmg / .zip / SHA256SUMS，发版用
+VERSION=0.3.6 ./scripts/release.sh  # 打 .dmg / .zip / SHA256SUMS，发版用
 dist/tokens                     # 命令行：导入并打印各时间范围的统计（对账用）
 swift test                      # TokenCore 单元测试
 
