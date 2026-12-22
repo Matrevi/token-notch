@@ -2,8 +2,8 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// 无边框、不抢焦点的面板，贴在刘海处。窗口本身固定大小，形状在 SwiftUI 里变化；
-/// 收起时鼠标事件穿透，展开时才接收点击（透明区域由窗口服务器按 alpha 穿透）。
+/// 无边框、不抢焦点的面板，贴在刘海处。形状在 SwiftUI 里变化，窗口跟着形状走，只包住看得见的那一块
+///（见 `NotchWindowController.frameSize`）；收起时鼠标事件穿透，展开时才接收点击。
 final class NotchPanel: NSPanel {
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
@@ -68,7 +68,12 @@ final class NotchWindowController {
     private var pollFast = false
     private let hoverLog = HoverLog()
 
+    /// 面板展开时窗口的大小（也是离屏渲染的画布大小）。
     static let windowSize = CGSize(width: NotchModel.panelWidth + 36 * 2 + 40, height: 760)
+    /// 形状变小之后，等动画放完再把窗口收小
+    static let settleDelay: TimeInterval = 0.9
+    private var frameState: NotchState?
+    private var settle: DispatchWorkItem?
     static let openDelay: TimeInterval = 0.1
     static let closeDelay: TimeInterval = 0.3
     /// 鼠标在刘海附近时的轮询频率（兜底：鼠标停住不动、事件被别的窗口吃掉时也能判定）。
@@ -85,6 +90,10 @@ final class NotchWindowController {
 
         model.$hovering.sink { [weak self] h in
             self?.panel.ignoresMouseEvents = !h
+        }.store(in: &bag)
+        // 状态变了（两翼出现或消失、展开或收回）就让窗口跟上
+        model.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.syncFrame() }
         }.store(in: &bag)
 
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
@@ -107,9 +116,50 @@ final class NotchWindowController {
         guard let screen = NotchGeometry.preferredScreen() else { return }
         let g = NotchGeometry.current(for: screen)
         model.geometry = g
-        let s = Self.windowSize
-        panel.setFrame(CGRect(x: g.screenFrame.midX - s.width / 2, y: g.screenFrame.maxY - s.height,
-                              width: s.width, height: s.height), display: true)
+        settle?.cancel()
+        frameState = model.state
+        apply(frameSize(for: model.state))
+    }
+
+    /// 某个状态下窗口要多大：只包住看得见的那一块。
+    ///
+    /// 窗口是透明的，但它常驻在菜单栏之上：大出来的部分虽然不拦真实的鼠标点击，却会让按「这个位置最上层是谁的窗口」
+    /// 来判断的工具（比如 Claude 的 computer use）以为那里盖着 Token Notch，拒绝点击。所以待机时只占刘海那么大，
+    /// 两翼出现时加上两翼的宽度，只有鼠标悬停、面板展开时才用整块。
+    func frameSize(for state: NotchState) -> CGSize {
+        let g = model.geometry
+        switch state {
+        case .expanded:
+            return Self.windowSize
+        case .idle, .active:
+            let body = state == .active ? g.notchWidth + NotchModel.wingWidth * 2 : g.notchWidth
+            // 两侧外圆角，再留一点给弹簧动画的回弹
+            return CGSize(width: body + state.flare.width * 2 + 8, height: g.notchHeight + 2)
+        }
+    }
+
+    private func apply(_ size: CGSize) {
+        let f = model.geometry.screenFrame
+        let frame = CGRect(x: f.midX - size.width / 2, y: f.maxY - size.height, width: size.width, height: size.height)
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
+    }
+
+    /// 让窗口跟上当前状态。要变大时立刻变大（动画一开始就得有地方画）；要变小时等动画放完再收。
+    /// 内容在窗口里顶端居中，窗口的顶边中点不动，所以改窗口大小不会让画面跳。
+    func syncFrame(to upcoming: NotchState? = nil) {
+        let state = upcoming ?? model.state
+        guard state != frameState else { return }
+        frameState = state
+        let target = frameSize(for: state), current = panel.frame.size
+        apply(CGSize(width: max(current.width, target.width), height: max(current.height, target.height)))
+        settle?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            frameState = model.state
+            apply(frameSize(for: model.state))
+        }
+        settle = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay, execute: work)
     }
 
     /// 当前形状在屏幕坐标里的热区。
@@ -160,6 +210,8 @@ final class NotchWindowController {
             let still = isInside(q)
             guard still != model.hovering else { return }
             hoverLog.log("\(still ? "open" : "close") p=\(fmt(q)) state=\(model.state)")
+            // 展开前先把窗口放大，动画的第一帧就有地方画
+            if still { syncFrame(to: .expanded) }
             withAnimation(still ? NotchModel.openAnimation : NotchModel.closeAnimation) {
                 self.model.hovering = still
             }
