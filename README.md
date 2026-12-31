@@ -59,6 +59,8 @@ Right-click → **Open** on the first launch does the same thing. Launch at logi
 | **DeepSeek Harness** | `~/.dsh/sessions/*/*/session.v4.jsonl.zstd` | appended zstd frames are decoded incrementally (needs the `zstd` command, e.g. `brew install zstd`) |
 | **Pi** | `~/.pi/agent/sessions/*/*.jsonl` (or `$PI_CODING_AGENT_DIR`), and the copy Linger runs | per-response `usage`; real request duration as generation time; lines edited not counted yet |
 
+Any of these folders can be a symlink, for example to an external drive. Links are re-resolved every 10 seconds, so moving a folder or plugging the drive in later needs no restart; while the drive is unplugged, the numbers already imported stay.
+
 Lines edited come from Claude's Edit / MultiEdit / Write, Codex's `apply_patch`, Antigravity's `edit_file` / `write_file` and DeepSeek Harness's `edit` / `write`; failed or rejected edits are not counted.
 
 How an edit is counted:
@@ -77,7 +79,7 @@ git clone https://github.com/matrevi/token-notch.git
 cd token-notch
 ./scripts/install.sh            # → /Applications/TokenNotch.app, launched, launch at login on
 ./scripts/build-app.sh          # → dist/TokenNotch.app and dist/tokens, without installing
-VERSION=0.3.6 ./scripts/release.sh  # → dist/*.dmg, *.zip and SHA256SUMS for a release
+VERSION=0.3.7 ./scripts/release.sh  # → dist/*.dmg, *.zip and SHA256SUMS for a release
 swift test                      # parser, ingest, edit-count and migration tests
 ```
 

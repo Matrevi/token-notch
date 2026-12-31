@@ -52,6 +52,7 @@ xattr -dr com.apple.quarantine "/Applications/TokenNotch.app"
 
 格式参考了 cc-switch（MIT）的对应解析，并在本机日志上核对过。
 
+- **日志目录可以是软链接**（例如搬到外置硬盘）：游标按原路径记，每 10 秒重新解析一次链接，搬走或晚插硬盘都不用重启，也不会从头重读；硬盘没插时已导入的数据照常显示。
 - **回填历史**：首次启动全量导入安装前的所有日志（本机五个来源约 20 秒，其中 DeepSeek Harness 解压后约 930MB）；每导完一类 agent 就先刷新一次界面。库版本升级（v2 加编辑、v3 加生图、v4 换编辑行数算法）时会清空游标重读全部日志，用量按键去重不会重复计数。v5 加的按天汇总表直接从已有记录建，不重读日志；v6 只重读 Codex 日志，重算生成耗时。
 - **实时更新**：FSEvents 监听日志目录；它只在文件创建和关闭时上报，而 Codex 整个会话都开着日志不关，所以另外每 2 秒看一次近 30 分钟写过的日志大小。每个文件记字节游标只读新增的完整行；文件被改写时按指纹检测并重读，事件按键去重，重读不会重复计数。每分钟兜底扫一遍。
 - **常驻开销**：界面上的数字从一张按天汇总的小表（天 × agent × 模型 × 项目）算，事件表有改动的那几天才重算；各时间范围的统计只在有新数据时重算，两秒一次的刷新只更新实时部分；同一个文件连续的变动攒 0.5 秒一起导入。13 万条事件的库上，一次完整统计约 9 毫秒，空闲时进程 CPU 在 0.2% 以下。`tokens --bench` 可以量本机的数字。
@@ -76,7 +77,7 @@ xattr -dr com.apple.quarantine "/Applications/TokenNotch.app"
 ./scripts/install.sh            # 编译、装进「应用程序」、打开应用、开启开机自启
 ./scripts/install.sh --no-login # 只装，不动登录项；--uninstall 连登录项一起清掉
 ./scripts/build-app.sh          # 只生成 dist/TokenNotch.app 和 dist/tokens
-VERSION=0.3.6 ./scripts/release.sh  # 打 .dmg / .zip / SHA256SUMS，发版用
+VERSION=0.3.7 ./scripts/release.sh  # 打 .dmg / .zip / SHA256SUMS，发版用
 dist/tokens                     # 命令行：导入并打印各时间范围的统计（对账用）
 swift test                      # TokenCore 单元测试
 

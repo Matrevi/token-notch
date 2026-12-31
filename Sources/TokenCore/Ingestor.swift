@@ -103,9 +103,27 @@ public struct IngestResult: Sendable {
 ///
 /// 每个文件记一个字节游标：只读游标之后、以换行结尾的完整行。文件变短或游标前
 /// 64 字节的指纹对不上（被重写），就从头重读；事件按键去重，所以重读不会重复计数。
+///
+/// 文件一律用**配置路径**（`~/.claude/projects/…`）记，不用解析软链接后的真实路径：用户可能随时把
+/// 日志目录搬到外置硬盘再留个软链接，游标不该因此作废，日志旁边没跟着搬的数据库也得找得到。
+/// 真实路径只用来遍历目录和监听（两者都不跟随软链接），由 refreshRoots 定期重新解析。
 public final class Ingestor: @unchecked Sendable {
     let store: Store
+    /// `roots` 是配置路径，可能是软链接，也可能暂时不存在（硬盘没插上）
     public private(set) var sources: [LogSource]
+    /// 配置路径 → 当前解析到的真实目录；不存在的不在里面
+    private var resolved: [String: ResolvedRoot] = [:]
+    /// 每个来源当前读得到的目录，由 refreshRoots 算好。外部编排器会留下几百个 CODEX_HOME，不能每次现算
+    private var active: [Agent: [(logical: String, real: String)]] = [:]
+    /// 已确认和别的配置路径指向同一处的写法，不用每轮重新解析；目录有变化时清空
+    private var aliases: Set<String> = []
+
+    /// 设备号和 inode 一起记：硬盘拔下再插上，路径没变，但旧的监听已经失效。
+    private struct ResolvedRoot: Equatable {
+        var path: String
+        var device: dev_t
+        var inode: ino_t
+    }
     /// 已知的 CODEX_HOME（解析过符号链接）；nil 表示还没从库里恢复
     private var codexHomes: Set<String>?
     private let runningHomes: () -> Set<String>
@@ -121,35 +139,61 @@ public final class Ingestor: @unchecked Sendable {
     init(store: Store, sources: [LogSource], runningHomes: @escaping () -> Set<String>) {
         self.store = store
         self.runningHomes = runningHomes
-        // 统一成解析过符号链接的路径：目录遍历、FSEvents 和调用方给的路径才能对上同一个游标。
-        self.sources = sources.map {
-            var s = $0
-            s.roots = $0.roots.map { URL(fileURLWithPath: Self.canonical($0.path)) }
-            return s
-        }
+        self.sources = sources
+        refreshRoots()
     }
 
-    /// 找一遍 CODEX_HOME，把新出现的日志目录加进来源。返回是否有新增。
+    /// 重新解析各日志目录。返回是否有变化：软链接换了指向、目录出现或消失、硬盘重新挂载。
+    @discardableResult
+    func refreshRoots() -> Bool {
+        var now: [String: ResolvedRoot] = [:]
+        for root in sources.flatMap(\.roots) {
+            let real = Self.canonical(root.path)
+            var st = stat()
+            guard stat(real, &st) == 0 else { continue }
+            now[root.path] = ResolvedRoot(path: real, device: st.st_dev, inode: st.st_ino)
+        }
+        guard now != resolved else { return false }
+        resolved = now
+        aliases = []
+        // 两个配置路径指向同一处时只留排在前面的，免得读两遍
+        active = Dictionary(sources.map { source in
+            var seen: Set<String> = []
+            return (source.agent, source.roots.compactMap { root in
+                guard let r = now[root.path], seen.insert(r.path).inserted else { return nil }
+                return (root.path, r.path)
+            })
+        }, uniquingKeysWith: +)
+        return true
+    }
+
+    /// 要监听的目录（真实路径：FSEvents 不跟随软链接）。
+    public var watchPaths: [String] {
+        sources.flatMap { active[$0.agent] ?? [] }.map(\.real)
+    }
+
+    /// 找一遍 CODEX_HOME，把新出现的日志目录加进来源，并重新解析已有的。返回监听的目录是否有变化。
     ///
     /// 三个来头：正在运行的 codex 进程；库里已导入日志的路径（进程退出、应用重启后也还记得）；
     /// 与它们布局相同的相邻目录（已退出、从没赶上扫描的 agent）。
     @discardableResult
     public func discoverRoots() throws -> Bool {
-        var added = false
         for i in sources.indices {
-            var existing = Set(sources[i].roots.map(\.path))
-            for dir in sources[i].rootPatterns.flatMap(LogSource.expand) {
-                let root = Self.canonical(dir)
-                guard existing.insert(root).inserted else { continue }
-                sources[i].roots.append(URL(fileURLWithPath: root))
-                added = true
+            var known = knownRoots(sources[i])
+            for dir in sources[i].rootPatterns.flatMap(LogSource.expand) where known.insert(Self.canonical(dir)).inserted {
+                sources[i].roots.append(URL(fileURLWithPath: dir))
             }
         }
-        return try discoverCodexHomes() || added
+        try discoverCodexHomes()
+        return refreshRoots()
     }
 
-    private func discoverCodexHomes() throws -> Bool {
-        guard let i = sources.firstIndex(where: \.discoversHomes) else { return false }
+    private func knownRoots(_ source: LogSource) -> Set<String> {
+        Set(source.roots.map { resolved[$0.path]?.path ?? $0.path })
+    }
+
+    private func discoverCodexHomes() throws {
+        guard let i = sources.firstIndex(where: \.discoversHomes) else { return }
         var homes: Set<String>
         if let known = codexHomes {
             homes = known
@@ -164,24 +208,23 @@ public final class Ingestor: @unchecked Sendable {
             let group = (owner as NSString).deletingLastPathComponent + "/*/" + (h as NSString).lastPathComponent
             if listed.insert(group).inserted { homes.formUnion(CodexHomes.siblings(of: h)) }
         }
-        var existing = Set(sources[i].roots.map(\.path))
+        let configured = Set(sources[i].roots.map(\.path))
+        var known = knownRoots(sources[i])
         var kept: Set<String> = []
-        var added = false
-        for h in homes {
+        // 按固定顺序：同一个目录有两种写法时，每次启动都选中同一个
+        for h in homes.sorted() {
             for dir in ["sessions", "archived_sessions"] {
                 let path = h + "/" + dir
                 // 日志目录要等第一个会话才建；还没有的下次再看
-                if existing.contains(path) { kept.insert(h); continue }
+                if configured.contains(path) { kept.insert(h); continue }
+                if aliases.contains(path) { kept.insert(h); continue }
                 guard FileManager.default.fileExists(atPath: path) else { continue }
                 kept.insert(h)
-                let root = Self.canonical(path)
-                guard existing.insert(root).inserted else { continue }
-                sources[i].roots.append(URL(fileURLWithPath: root))
-                added = true
+                guard known.insert(Self.canonical(path)).inserted else { aliases.insert(path); continue }
+                sources[i].roots.append(URL(fileURLWithPath: path))
             }
         }
         codexHomes = kept
-        return added
     }
 
     /// realpath：/var → /private/var。（URL.resolvingSymlinksInPath 反而会去掉 /private。）
@@ -199,7 +242,7 @@ public final class Ingestor: @unchecked Sendable {
         let cursors = try store.cursorIndex()
         var result = IngestResult()
         for source in sources {
-            for path in Self.files(under: source.roots, match: source.match) {
+            for path in files(of: source) {
                 guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
                       let size = (attrs[.size] as? NSNumber)?.int64Value else { continue }
                 let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
@@ -219,9 +262,8 @@ public final class Ingestor: @unchecked Sendable {
     @discardableResult
     public func ingest(paths: [String]) throws -> IngestResult {
         var result = IngestResult()
-        for path in Set(paths.map(Self.canonical)) {
-            guard let source = source(for: path), source.match.accepts(path),
-                  FileManager.default.fileExists(atPath: path) else { continue }
+        for (path, source) in Dictionary(paths.compactMap(locate), uniquingKeysWith: { a, _ in a }) {
+            guard source.match.accepts(path), FileManager.default.fileExists(atPath: path) else { continue }
             let agent = source.agent
             result.add(try autoreleasepool { try ingestFile(path, agent: agent) }, agent: agent)
         }
@@ -251,27 +293,36 @@ public final class Ingestor: @unchecked Sendable {
     }
 
     public func agent(for path: String) -> Agent? {
-        source(for: path)?.agent
+        locate(path)?.source.agent
     }
 
-    func source(for path: String) -> LogSource? {
-        let path = Self.canonical(path)
-        return sources.first { s in s.roots.contains(where: { path.hasPrefix($0.path + "/") }) }
+    /// 任意写法的路径（FSEvents 报的是真实路径）→ 配置路径写法，以及它属于哪个来源。
+    private func locate(_ path: String) -> (path: String, source: LogSource)? {
+        let real = Self.canonical(path)
+        for s in sources {
+            for r in active[s.agent] ?? [] where real.hasPrefix(r.real + "/") {
+                return (r.logical + real.dropFirst(r.real.count), s)
+            }
+        }
+        return nil
     }
 
-    static func files(under roots: [URL], match: FileMatch) -> [String] {
+    /// 一类 agent 的全部日志，用配置路径表示。
+    private func files(of source: LogSource) -> [String] {
         var out: [String] = []
-        for root in roots {
-            if case .perSession(let relative) = match {
-                for session in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [] {
-                    let path = root.path + "/" + session + "/" + relative
+        for root in active[source.agent] ?? [] {
+            if case .perSession(let relative) = source.match {
+                for session in (try? FileManager.default.contentsOfDirectory(atPath: root.real)) ?? [] {
+                    let path = root.logical + "/" + session + "/" + relative
                     if FileManager.default.fileExists(atPath: path) { out.append(path) }
                 }
                 continue
             }
-            guard let e = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { continue }
-            for case let url as URL in e where match.accepts(url.path) {
-                out.append(url.path)
+            // 遍历不跟随软链接，所以从真实目录开始
+            guard let e = FileManager.default.enumerator(at: URL(fileURLWithPath: root.real),
+                                                         includingPropertiesForKeys: nil) else { continue }
+            for case let url as URL in e where source.match.accepts(url.path) {
+                out.append(root.logical + url.path.dropFirst(root.real.count))
             }
         }
         return out
@@ -291,7 +342,9 @@ public final class Ingestor: @unchecked Sendable {
     private func ingest<P: LogParser>(_ path: String, agent: Agent, parser: P.Type) throws -> (events: Int, edits: Int, images: Int) {
         guard let fh = FileHandle(forReadingAtPath: path) else { return (0, 0, 0) }
         defer { try? fh.close() }
-        let size = Int64(try fh.seekToEnd())
+        // 外置硬盘可能读到一半被拔掉：读失败就跳过这个文件，游标不动，下次再读
+        guard let end = try? fh.seekToEnd() else { return (0, 0, 0) }
+        let size = Int64(end)
         let mtime = ((try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date)?
             .timeIntervalSince1970 ?? 0
         track(path, size: size, mtime: mtime)
@@ -322,8 +375,9 @@ public final class Ingestor: @unchecked Sendable {
             compressedConsumed = Int(size)
             data = plain
         } else {
-            try fh.seek(toOffset: UInt64(offset))
-            data = try fh.readToEnd() ?? Data()
+            guard (try? fh.seek(toOffset: UInt64(offset))) != nil,
+                  let read = try? fh.readToEnd() else { return (0, 0, 0) }
+            data = read
         }
         // DeepSeek Harness 的日志是逐帧追加的 zstd：只取完整帧解压；游标按压缩字节前进
         if path.hasSuffix(".zstd") {
