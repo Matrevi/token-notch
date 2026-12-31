@@ -79,7 +79,7 @@ git clone https://github.com/matrevi/token-notch.git
 cd token-notch
 ./scripts/install.sh            # → /Applications/TokenNotch.app, launched, launch at login on
 ./scripts/build-app.sh          # → dist/TokenNotch.app and dist/tokens, without installing
-VERSION=0.3.6 ./scripts/release.sh  # → dist/*.dmg, *.zip and SHA256SUMS for a release
+VERSION=0.3.7 ./scripts/release.sh  # → dist/*.dmg, *.zip and SHA256SUMS for a release
 swift test                      # parser, ingest, edit-count and migration tests
 ```
 

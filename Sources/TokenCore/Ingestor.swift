@@ -157,13 +157,13 @@ public final class Ingestor: @unchecked Sendable {
         resolved = now
         aliases = []
         // 两个配置路径指向同一处时只留排在前面的，免得读两遍
-        active = Dictionary(uniqueKeysWithValues: sources.map { source in
+        active = Dictionary(sources.map { source in
             var seen: Set<String> = []
             return (source.agent, source.roots.compactMap { root in
                 guard let r = now[root.path], seen.insert(r.path).inserted else { return nil }
                 return (root.path, r.path)
             })
-        })
+        }, uniquingKeysWith: +)
         return true
     }
 
