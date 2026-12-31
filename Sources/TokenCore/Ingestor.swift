@@ -113,6 +113,10 @@ public final class Ingestor: @unchecked Sendable {
     public private(set) var sources: [LogSource]
     /// 配置路径 → 当前解析到的真实目录；不存在的不在里面
     private var resolved: [String: ResolvedRoot] = [:]
+    /// 每个来源当前读得到的目录，由 refreshRoots 算好。外部编排器会留下几百个 CODEX_HOME，不能每次现算
+    private var active: [Agent: [(logical: String, real: String)]] = [:]
+    /// 已确认和别的配置路径指向同一处的写法，不用每轮重新解析；目录有变化时清空
+    private var aliases: Set<String> = []
 
     /// 设备号和 inode 一起记：硬盘拔下再插上，路径没变，但旧的监听已经失效。
     private struct ResolvedRoot: Equatable {
@@ -149,22 +153,23 @@ public final class Ingestor: @unchecked Sendable {
             guard stat(real, &st) == 0 else { continue }
             now[root.path] = ResolvedRoot(path: real, device: st.st_dev, inode: st.st_ino)
         }
-        defer { resolved = now }
-        return now != resolved
-    }
-
-    /// 一类 agent 当前读得到的日志目录。两个配置路径指向同一处时只留排在前面的，免得读两遍。
-    private func activeRoots(_ source: LogSource) -> [(logical: String, real: String)] {
-        var seen: Set<String> = []
-        return source.roots.compactMap { root in
-            guard let r = resolved[root.path], seen.insert(r.path).inserted else { return nil }
-            return (root.path, r.path)
-        }
+        guard now != resolved else { return false }
+        resolved = now
+        aliases = []
+        // 两个配置路径指向同一处时只留排在前面的，免得读两遍
+        active = Dictionary(uniqueKeysWithValues: sources.map { source in
+            var seen: Set<String> = []
+            return (source.agent, source.roots.compactMap { root in
+                guard let r = now[root.path], seen.insert(r.path).inserted else { return nil }
+                return (root.path, r.path)
+            })
+        })
+        return true
     }
 
     /// 要监听的目录（真实路径：FSEvents 不跟随软链接）。
     public var watchPaths: [String] {
-        sources.flatMap(activeRoots).map(\.real)
+        sources.flatMap { active[$0.agent] ?? [] }.map(\.real)
     }
 
     /// 找一遍 CODEX_HOME，把新出现的日志目录加进来源，并重新解析已有的。返回监听的目录是否有变化。
@@ -184,7 +189,7 @@ public final class Ingestor: @unchecked Sendable {
     }
 
     private func knownRoots(_ source: LogSource) -> Set<String> {
-        Set(source.roots.map { Self.canonical($0.path) })
+        Set(source.roots.map { resolved[$0.path]?.path ?? $0.path })
     }
 
     private func discoverCodexHomes() throws {
@@ -212,9 +217,10 @@ public final class Ingestor: @unchecked Sendable {
                 let path = h + "/" + dir
                 // 日志目录要等第一个会话才建；还没有的下次再看
                 if configured.contains(path) { kept.insert(h); continue }
+                if aliases.contains(path) { kept.insert(h); continue }
                 guard FileManager.default.fileExists(atPath: path) else { continue }
                 kept.insert(h)
-                guard known.insert(Self.canonical(path)).inserted else { continue }
+                guard known.insert(Self.canonical(path)).inserted else { aliases.insert(path); continue }
                 sources[i].roots.append(URL(fileURLWithPath: path))
             }
         }
@@ -294,7 +300,7 @@ public final class Ingestor: @unchecked Sendable {
     private func locate(_ path: String) -> (path: String, source: LogSource)? {
         let real = Self.canonical(path)
         for s in sources {
-            for r in activeRoots(s) where real.hasPrefix(r.real + "/") {
+            for r in active[s.agent] ?? [] where real.hasPrefix(r.real + "/") {
                 return (r.logical + real.dropFirst(r.real.count), s)
             }
         }
@@ -304,7 +310,7 @@ public final class Ingestor: @unchecked Sendable {
     /// 一类 agent 的全部日志，用配置路径表示。
     private func files(of source: LogSource) -> [String] {
         var out: [String] = []
-        for root in activeRoots(source) {
+        for root in active[source.agent] ?? [] {
             if case .perSession(let relative) = source.match {
                 for session in (try? FileManager.default.contentsOfDirectory(atPath: root.real)) ?? [] {
                     let path = root.logical + "/" + session + "/" + relative
