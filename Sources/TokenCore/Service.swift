@@ -95,7 +95,8 @@ public final class TokenService: @unchecked Sendable {
                 publish()
                 if watcher == nil { startWatching() }
             }
-            // 新的 codex 进程可能用了没见过的 CODEX_HOME：找到就重建监听，再扫一遍补上监听之前写的
+            // 日志目录有变化就重建监听，再扫一遍补上监听之前写的：新的 codex 进程用了没见过的 CODEX_HOME，
+            // 日志目录被搬走换成软链接，或者放日志的硬盘刚插上（开机自启时硬盘往往比应用晚挂载）
             discoverTimer = timer(every: 10) { [weak self] in
                 guard let self else { return }
                 run {
@@ -147,9 +148,12 @@ public final class TokenService: @unchecked Sendable {
     }
 
     private func startWatching() {
-        let roots = ingestor.sources.flatMap(\.roots).map(\.path)
-            .filter { FileManager.default.fileExists(atPath: $0) }
-        guard !roots.isEmpty else { return }
+        let roots = ingestor.watchPaths
+        guard !roots.isEmpty else {
+            watcher?.stop()
+            watcher = nil
+            return
+        }
         let w = FileWatcher(paths: roots, queue: queue) { [weak self] paths in
             self?.handleChanges(paths)
         }
