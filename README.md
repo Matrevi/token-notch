@@ -87,7 +87,8 @@ swift test                      # parser, ingest, edit-count and migration tests
 
 ## Usage
 
-- Hover the notch to expand, move away to collapse.
+- Hover the notch to expand, move away to collapse. It does not expand while a mouse button is held, and it never takes keyboard focus from the app you are using.
+- Token Notch hides and stops reacting to the mouse while the app in front covers the whole notch display, menu bar included, or is a full-screen game. It comes back when you leave. If you keep the menu bar visible in full screen, editors and terminals still get the notch.
 - Right-click the panel: **rebuild stats** (clear `~/.tokens` and re-import), **open `~/.tokens` in Finder**, **launch at login** (checkmark), **switch language**, **quit**.
 - `dist/tokens` prints every range, agent, model and project to the terminal.
 
@@ -130,7 +131,7 @@ scripts/               build-app.sh, install.sh (build + /Applications + launch 
 
 - [ ] Image-generation cost (by model and size)
 - [ ] Lines edited for Grok and Pi (no edit-tool logs to test against yet)
-- [ ] Hide while a full-screen app is in front
+- [x] Hide while a full-screen app is in front
 - [x] Launch at login (`SMAppService`)
 
 ## Acknowledgements
