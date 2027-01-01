@@ -12,16 +12,23 @@ final class NotchPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = false
         level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+        // 全屏空间里也显示（全屏用编辑器、终端时照样要看）；要不要给全屏应用让开由 updateSuppression 决定。
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         isMovable = false
         ignoresMouseEvents = true
         isReleasedWhenClosed = false
-        // 面板成为 key 之后，鼠标移动事件只发给它；不打开的话本地、全局监听都收不到。
         acceptsMouseMovedEvents = true
     }
 
-    override var canBecomeKey: Bool { true }
+    /// 永远不拿键盘焦点：面板里没有要打字的地方。非激活面板也能成为 key，点一下标签就会把前台窗口的焦点抢走，
+    /// 收起之后还不还回去。点击照样有效，见 `FirstClickHostingView`。
+    override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+}
+
+/// 窗口不是 key 时，默认第一次点击只用来激活窗口、不传给按钮；这里让它直接生效。
+final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 /// 悬停诊断日志：`TOKEN_NOTCH_DEBUG=hover` 或 `defaults write dev.token-notch.app debugHover -bool YES`，
@@ -79,14 +86,25 @@ final class NotchWindowController {
     /// 鼠标在刘海附近时的轮询频率（兜底：鼠标停住不动、事件被别的窗口吃掉时也能判定）。
     static let fastPoll: TimeInterval = 1 / 60
     static let slowPoll: TimeInterval = 1 / 6
+    /// 正给前台的全屏应用让开：窗口撤下，不展开。
+    private(set) var suppressed = false
+    private var lastFullScreenCheck = Date.distantPast
+    /// 应用可以不切换前台就进出全屏（游戏里改显示模式），没有通知，只能隔一会儿看一眼
+    static let fullScreenCheckInterval: TimeInterval = 1
 
     init(model: NotchModel) {
         self.model = model
-        let host = NSHostingView(rootView: NotchRootView(model: model))
+        let host = FirstClickHostingView(rootView: NotchRootView(model: model))
         host.sizingOptions = []
         panel.contentView = host
         layout()
-        panel.orderFrontRegardless()
+        updateSuppression(force: true)
+        if !suppressed { panel.orderFrontRegardless() }
+
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
+            workspace.publisher(for: name).sink { [weak self] _ in self?.updateSuppression(force: true) }.store(in: &bag)
+        }
 
         model.$hovering.sink { [weak self] h in
             self?.panel.ignoresMouseEvents = !h
@@ -97,7 +115,10 @@ final class NotchWindowController {
         }.store(in: &bag)
 
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
-            .sink { [weak self] _ in self?.layout() }
+            .sink { [weak self] _ in
+                self?.layout()
+                self?.updateSuppression(force: true)
+            }
             .store(in: &bag)
 
         let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
@@ -162,6 +183,36 @@ final class NotchWindowController {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay, execute: work)
     }
 
+    /// 前台是需要让开的全屏应用（见 `FullScreen`）时撤下窗口，退出后放回来。
+    ///
+    /// 只让鼠标穿透不够：鼠标蹭到屏幕顶部就会展开一大块接收鼠标的面板，底下的窗口随即收到 mouseExited。
+    /// 有的游戏（SDL / MonoGame）靠它判断要不要更新按键，展开那一刻按着的键就一直算按着。
+    private func updateSuppression(force: Bool = false) {
+        let now = Date()
+        guard force || now.timeIntervalSince(lastFullScreenCheck) >= Self.fullScreenCheckInterval else { return }
+        lastFullScreenCheck = now
+        let full = FullScreen.shouldYield(on: model.geometry.screenFrame, menuBarHeight: model.geometry.notchHeight)
+        guard full != suppressed else { return }
+        suppressed = full
+        hoverLog.log(full ? "suppress: full screen app in front" : "resume")
+        if full {
+            pending?.cancel()
+            pending = nil
+            panel.orderOut(nil)
+            if model.hovering { model.hovering = false }
+            layout()
+            schedulePoll(fast: false)
+        } else {
+            layout()
+            panel.orderFrontRegardless()
+        }
+    }
+
+    /// 现在能不能展开。按着鼠标时不展开：那是在拖东西，中途冒出面板会打断底下窗口正在处理的那次按下。
+    private var canOpen: Bool {
+        !suppressed && panel.isOnActiveSpace && NSEvent.pressedMouseButtons == 0
+    }
+
     /// 当前形状在屏幕坐标里的热区。
     func hotRect() -> CGRect {
         let g = model.geometry
@@ -189,9 +240,11 @@ final class NotchWindowController {
     }
 
     func trackMouse(source: String) {
+        updateSuppression()
+        guard !suppressed else { return }
         let p = NSEvent.mouseLocation
         adjustPoll(for: p)
-        let inside = isInside(p)
+        let inside = isInside(p) && (model.hovering || canOpen)
         if inside == model.hovering {
             if pending != nil {
                 hoverLog.log("cancel \(pendingTarget ? "open" : "close") [\(source)] p=\(fmt(p))")
@@ -207,7 +260,9 @@ final class NotchWindowController {
             guard let self else { return }
             pending = nil
             let q = NSEvent.mouseLocation
-            let still = isInside(q)
+            // 展开前再确认一次前台是不是刚进了全屏，不等下一轮检查
+            if !model.hovering { updateSuppression(force: true) }
+            let still = isInside(q) && (model.hovering || canOpen)
             guard still != model.hovering else { return }
             hoverLog.log("\(still ? "open" : "close") p=\(fmt(q)) state=\(model.state)")
             // 展开前先把窗口放大，动画的第一帧就有地方画

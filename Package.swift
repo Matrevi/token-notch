@@ -23,6 +23,7 @@ let package = Package(
         // 命令行：导入 + 打印统计，用于对账和调试
         .executableTarget(name: "TokensCLI", dependencies: ["TokenCore"]),
         .testTarget(name: "TokenCoreTests", dependencies: ["TokenCore"]),
+        .testTarget(name: "TokenNotchTests", dependencies: ["TokenNotch"]),
     ],
     swiftLanguageModes: [.v5]
 )
